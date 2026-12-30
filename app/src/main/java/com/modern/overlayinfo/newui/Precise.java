@@ -271,6 +271,13 @@ final class Precise {
             new java.util.LinkedHashSet<>();
     private static String lastTiming = "";
     static synchronized String lastTiming() { return lastTiming; }
+    // Last FPS frame-source diagnostic (pkg, gfxinfo rows/parsed/
+    // reject, SurfaceFlinger layer/rows/parsed/reject, chosen
+    // source). Shown in the precise report + PRECISE debug line so
+    // a stuck "Reading..." FPS row is explainable from the log.
+    private static String lastFrameDiag = "";
+    static synchronized String lastFrameDiag() { return lastFrameDiag; }
+    static String frameDiagForTest() { return lastFrameDiag; }
     static int maskFor(Collection<String> ids) {
         int m = 0;
         if (ids == null) return 0;
@@ -1042,7 +1049,10 @@ final class Precise {
         StringBuilder usb = new StringBuilder(), batt = new StringBuilder();
         StringBuilder psRaw = new StringBuilder(), tcRaw = new StringBuilder();
         Map<String,StringBuilder> deepSec = new LinkedHashMap<>();
-        List<long[]> frames = new ArrayList<>(); // [intendedVsyncNs, completedNs]
+        List<String> frameLines = new ArrayList<>(); // @@FRAME@@ raw
+        List<String> sfListLines = new ArrayList<>(); // @@SFLIST@@
+        List<String> sfLatLines = new ArrayList<>(); // @@SFLAT@@
+        String framePkg = "", sfLayer = "";
         int idUid = RootHelper.idUid(raw);
         boolean shell = idUid == 2000 || idUid == 0;
         java.util.LinkedHashMap<String, Double> tm = new java.util.LinkedHashMap<>();
@@ -1136,17 +1146,16 @@ final class Precise {
                         .append(line).append('\n');
             else if ("@@USB@@".equals(section)) usb.append(line).append('\n');
             else if ("@@BATTERY@@".equals(section)) batt.append(line).append('\n');
-            else if ("@@FRAME@@".equals(section) && line.contains(",")) {
-                String[] c = line.split(",");
-                if (c.length >= 14) {
-                    try {
-                        long intended = Long.parseLong(c[1].trim());
-                        long completed = Long.parseLong(c[13].trim());
-                        if (intended > 0 && completed > intended)
-                            frames.add(new long[]{intended, completed});
-                    } catch (Exception ignored) {}
-                }
+            else if (line.startsWith("SFLAYER ")) {
+                sfLayer = line.substring(8).trim();
             }
+            else if ("@@FRAME@@".equals(section)) {
+                if (line.startsWith("PKG "))
+                    framePkg = line.substring(4).trim();
+                else frameLines.add(line);
+            }
+            else if ("@@SFLIST@@".equals(section)) sfListLines.add(line);
+            else if ("@@SFLAT@@".equals(section)) sfLatLines.add(line);
         }
         // Per-section timing (TM markers, /proc/uptime seconds).
         if (tm.size() >= 2) {
@@ -1207,7 +1216,9 @@ final class Precise {
                     deepText(deepSec, "@@ADAPTER@@"));
         if ((mask & ShellService.NEED_THERMAL) != 0) parseThermal(zones);
         if ((mask & ShellService.NEED_GPU) != 0) parseGpu(gpuLine);
-        if ((mask & ShellService.NEED_FPS) != 0) parseFrames(frames);
+        if ((mask & ShellService.NEED_FPS) != 0)
+            parseFrameSources(frameLines, sfLatLines, framePkg,
+                    sfLayer, sfListLines.size());
         // Fresh keys from THIS parse only (before hysteresis
         // merge re-adds retained values): only these categories
         // become fresh.
@@ -1282,7 +1293,10 @@ final class Precise {
                 + " pd=" + orDash(CACHE.get("pd_protocol"))
                 + " charger " + orDash(CACHE.get("charger_live"))
                 + " cpu " + orDash(CACHE.get("cpu_temp"))
-                + " gpu " + orDash(CACHE.get("gpu")));
+                + " gpu " + orDash(CACHE.get("gpu"))
+                + ((mask & ShellService.NEED_FPS) != 0
+                        && !lastFrameDiag.isEmpty()
+                        ? " " + lastFrameDiag : ""));
         if (!shell) diag = "warning: unexpected uid";
         lastReport = buildReport(shell, psRaw.toString(), tcRaw.toString(),
                 batt.toString(), usb.toString(), gpuLine, zones.size(), deepSec,
@@ -1343,6 +1357,8 @@ final class Precise {
                 .append("\nFPS: ").append(orDash(CACHE.get("fps")))
                 .append(" · Frametime: ").append(orDash(CACHE.get("frametime")))
                 .append(" · 1% low: ").append(orDash(CACHE.get("low1")));
+        if (!lastFrameDiag.isEmpty())
+            r.append("\nFrame diag: ").append(lastFrameDiag);
         r.append("\n\n# power_supply / usbpd\n").append(sanitize(psRaw));
         r.append("\n\n# typec\n").append(sanitize(tcRaw));
         r.append("\n\n# dumpsys battery\n").append(sanitize(batt));
@@ -1984,24 +2000,38 @@ final class Precise {
         if (sb.length() > 0) CACHE.put("gpu", sb.toString());
     }
 
-    private static void parseFrames(List<long[]> frames) {
-        if (frames.size() < 30) return;
-        frames.sort(Comparator.comparingLong(a -> a[0]));
-        for (int i = frames.size() - 1; i > 0; i--)
-            if (frames.get(i)[0] == frames.get(i - 1)[0]) frames.remove(i);
-        long last = frames.get(frames.size() - 1)[0];
-        // Framestats IntendedVsync is CLOCK_MONOTONIC = System.nanoTime domain.
-        long age = System.nanoTime() - last;
-        if (age < 0 || age > 5_000_000_000L) return;
-        // Frametime/1% low from inter-vsync intervals (not render latency),
-        // last ~2 seconds only.
+    /** Result of one frame source parse (FPS/frametime/1% low). */
+    static final class FrameResult {
+        boolean ok; String fps = "", frametime = "", low1 = "";
+        int rows, parsed; String reject = "";
+    }
+
+    /** Shared cadence math from sorted unique frame timestamps
+     *  (ns, CLOCK_MONOTONIC): last-2s intervals -> FPS, median
+     *  frametime, worst-1% low. minIntervals differs per source. */
+    private static FrameResult cadence(List<Long> ts, long nowNs,
+            int minIntervals, FrameResult r) {
+        Collections.sort(ts);
+        for (int i = ts.size() - 1; i > 0; i--)
+            if (ts.get(i).equals(ts.get(i - 1))) ts.remove(i);
+        r.parsed = ts.size();
+        if (ts.size() < minIntervals + 1) {
+            r.reject = "few-frames"; return r;
+        }
+        long last = ts.get(ts.size() - 1);
+        long age = nowNs - last;
+        if (age < 0 || age > 5_000_000_000L) {
+            r.reject = "stale"; return r;
+        }
         List<Long> recent = new ArrayList<>();
-        for (int i = 1; i < frames.size(); i++) {
-            if (frames.get(i)[0] < last - 2_000_000_000L) continue;
-            long d = frames.get(i)[0] - frames.get(i - 1)[0];
+        for (int i = 1; i < ts.size(); i++) {
+            if (ts.get(i) < last - 2_000_000_000L) continue;
+            long d = ts.get(i) - ts.get(i - 1);
             if (d > 0 && d < 1_000_000_000L) recent.add(d);
         }
-        if (recent.size() < 30) return;
+        if (recent.size() < minIntervals) {
+            r.reject = "few-recent"; return r;
+        }
         List<Long> sorted = new ArrayList<>(recent);
         Collections.sort(sorted);
         double medianMs = sorted.get(sorted.size() / 2) / 1_000_000.0;
@@ -2010,14 +2040,103 @@ final class Precise {
         for (int i = sorted.size() - worst; i < sorted.size(); i++)
             worstAvgMs += sorted.get(i) / 1_000_000.0;
         worstAvgMs /= worst;
-        // FPS from vsync cadence of the same window.
         double spanSec = 0;
         for (long d : recent) spanSec += d / 1e9;
-        if (spanSec <= 0.2) return;
+        if (spanSec <= 0.2) { r.reject = "short-span"; return r; }
         double fps = recent.size() / spanSec;
-        if (fps < 5 || fps > 240) return;
-        CACHE.put("fps", Math.round(fps) + " FPS");
-        CACHE.put("frametime", Battery.trim(medianMs, 1) + "ms");
-        if (worstAvgMs > 0) CACHE.put("low1", Math.round(1000.0 / worstAvgMs) + " FPS 1%");
+        if (fps < 5 || fps > 240) { r.reject = "bad-fps"; return r; }
+        r.ok = true;
+        r.fps = Math.round(fps) + " FPS";
+        r.frametime = Battery.trim(medianMs, 1) + "ms";
+        if (worstAvgMs > 0)
+            r.low1 = Math.round(1000.0 / worstAvgMs) + " FPS 1%";
+        return r;
     }
+
+    /** gfxinfo framestats lines, header-driven columns (Android 16
+     *  inserted FrameTimelineVsyncId etc: IntendedVsync=2,
+     *  FrameCompleted=17; old header 1/13). HWUI View frames only. */
+    static FrameResult parseGfxFrames(List<String> lines, long nowNs) {
+        FrameResult r = new FrameResult();
+        int intendedCol = 1, completedCol = 13;
+        List<Long> ts = new ArrayList<>();
+        if (lines != null) for (String line : lines) {
+            if (line == null) continue;
+            String t = line.trim();
+            if (t.contains("IntendedVsync")
+                    && t.contains("FrameCompleted")) {
+                String[] h = t.split(",");
+                for (int i = 0; i < h.length; i++) {
+                    if ("IntendedVsync".equals(h[i].trim()))
+                        intendedCol = i;
+                    if ("FrameCompleted".equals(h[i].trim()))
+                        completedCol = i;
+                }
+                continue;
+            }
+            if (!t.contains(",")) continue;
+            r.rows++;
+            String[] c = t.split(",");
+            if (c.length <= Math.max(intendedCol, completedCol))
+                continue;
+            try {
+                long intended = Long.parseLong(c[intendedCol].trim());
+                long completed = Long.parseLong(c[completedCol].trim());
+                if (intended > 0 && completed > intended)
+                    ts.add(intended);
+            } catch (Exception ignored) {}
+        }
+        if (r.rows == 0) { r.reject = "no-rows"; return r; }
+        return cadence(ts, nowNs, 30, r);
+    }
+
+    /** SurfaceFlinger --latency lines: refresh period, then
+     *  desired/actual-present/acquire timestamps. Actual present
+     *  (col 2) is the displayed cadence, incl. game surfaces.
+     *  Android 15/16 may return only the refresh line: honest
+     *  reject, caller falls through to gfxinfo. */
+    static FrameResult parseSfLatency(List<String> lines, long nowNs) {
+        FrameResult r = new FrameResult();
+        List<Long> ts = new ArrayList<>();
+        if (lines != null) for (String line : lines) {
+            if (line == null) continue;
+            String[] c = line.trim().split("\\s+");
+            if (c.length < 3) continue;
+            r.rows++;
+            try {
+                long present = Long.parseLong(c[1].trim());
+                if (present > 0 && present != Long.MAX_VALUE)
+                    ts.add(present);
+            } catch (Exception ignored) {}
+        }
+        if (r.rows == 0) { r.reject = "only-refresh"; return r; }
+        return cadence(ts, nowNs, 10, r);
+    }
+
+    /** Prefer valid SurfaceFlinger (true displayed frames, games
+     *  included); else gfxinfo; else no value, never a placeholder.
+     *  Records lastFrameDiag for the report/debug log. */
+    private static void parseFrameSources(List<String> frameLines,
+            List<String> sfLatLines, String pkg, String sfLayer,
+            int sfListCount) {
+        long nowNs = System.nanoTime();
+        FrameResult sf = parseSfLatency(sfLatLines, nowNs);
+        FrameResult gfx = parseGfxFrames(frameLines, nowNs);
+        FrameResult use = sf.ok ? sf : gfx.ok ? gfx : null;
+        String source = sf.ok ? "surfaceflinger"
+                : gfx.ok ? "gfxinfo" : "none";
+        lastFrameDiag = "frame pkg=" + (pkg.isEmpty() ? "-" : pkg)
+                + " gfxRows=" + gfx.rows + " gfxParsed=" + gfx.parsed
+                + " gfxReject=" + (gfx.reject.isEmpty() ? "-" : gfx.reject)
+                + " sfLayers=" + sfListCount
+                + " sfLayer=" + (sfLayer.isEmpty() ? "-" : sfLayer)
+                + " sfRows=" + sf.rows + " sfParsed=" + sf.parsed
+                + " sfReject=" + (sf.reject.isEmpty() ? "-" : sf.reject)
+                + " source=" + source;
+        if (use == null) return;
+        CACHE.put("fps", use.fps);
+        CACHE.put("frametime", use.frametime);
+        if (!use.low1.isEmpty()) CACHE.put("low1", use.low1);
+    }
+
 }

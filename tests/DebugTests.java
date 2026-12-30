@@ -4434,6 +4434,93 @@ public class DebugTests {
                 ok("home redesign source readable "+e,false);
             }
         }
+
+        // FPS frame sources (v1.1.1): Android 16 framestats header
+        // moved IntendedVsync/FrameCompleted to columns 2/17.
+        {
+            long nowNs=System.nanoTime();
+            java.util.List<String> a16=new java.util.ArrayList<>();
+            a16.add("Flags,FrameTimelineVsyncId,IntendedVsync,Vsync,InputEventId,HandleInputStart,AnimationStart,PerformTraversalsStart,DrawStart,FrameDeadline,FrameStartTime,FrameInterval,WorkloadTarget,SyncQueued,SyncStart,IssueDrawCommandsStart,SwapBuffers,FrameCompleted,DequeueBufferDuration,QueueBufferDuration,GpuCompleted");
+            for(int i=60;i>=1;i--){
+                long intended=nowNs-i*16_666_667L;
+                StringBuilder row=new StringBuilder("0,"+(1000-i)+","+intended);
+                for(int c=3;c<17;c++) row.append(",").append(intended+1000);
+                row.append(",").append(intended+5_000_000L).append(",0,0,0");
+                a16.add(row.toString());
+            }
+            Precise.FrameResult g16=Precise.parseGfxFrames(a16,nowNs);
+            ok("fps gfx android16 header ok",g16.ok);
+            eq("fps gfx android16 value",g16.fps,"60 FPS");
+            ok("fps gfx android16 frametime",g16.frametime.startsWith("16.7"));
+            java.util.List<String> oldH=new java.util.ArrayList<>();
+            oldH.add("Flags,IntendedVsync,Vsync,OldestInputEvent,NewestInputEvent,HandleInputStart,AnimationStart,PerformTraversalsStart,DrawStart,SyncQueued,SyncStart,IssueDrawCommandsStart,SwapBuffers,FrameCompleted,DequeueBufferDuration,QueueBufferDuration,GpuCompleted");
+            for(int i=60;i>=1;i--){
+                long intended=nowNs-i*11_111_111L;
+                StringBuilder row=new StringBuilder("0,"+intended);
+                for(int c=2;c<13;c++) row.append(",").append(intended+1000);
+                row.append(",").append(intended+4_000_000L).append(",0,0,0");
+                oldH.add(row.toString());
+            }
+            Precise.FrameResult gold=Precise.parseGfxFrames(oldH,nowNs);
+            ok("fps gfx old header ok",gold.ok);
+            eq("fps gfx old header value",gold.fps,"90 FPS");
+            // No header: fallback columns 1/13.
+            java.util.List<String> noH=new java.util.ArrayList<>(oldH);
+            noH.remove(0);
+            ok("fps gfx no-header fallback",Precise.parseGfxFrames(noH,nowNs).ok);
+            eq("fps gfx empty reject",
+                Precise.parseGfxFrames(new java.util.ArrayList<>(),nowNs).reject,
+                "no-rows");
+            // SurfaceFlinger latency: present timestamps, sentinels out.
+            java.util.List<String> sf=new java.util.ArrayList<>();
+            sf.add("8333333");
+            for(int i=120;i>=1;i--){
+                long present=nowNs-i*8_333_333L;
+                sf.add((present-1000)+"\t"+present+"\t"+(present+1000));
+            }
+            sf.add("0\t0\t0");
+            sf.add("1\t"+Long.MAX_VALUE+"\t1");
+            Precise.FrameResult sfr=Precise.parseSfLatency(sf,nowNs);
+            ok("fps sf latency ok",sfr.ok);
+            eq("fps sf latency value",sfr.fps,"120 FPS");
+            ok("fps sf low1",sfr.low1.endsWith("FPS 1%"));
+            eq("fps sf only-refresh reject",
+                Precise.parseSfLatency(java.util.Arrays.asList("8333333"),nowNs).reject,
+                "only-refresh");
+            eq("fps sf empty reject",
+                Precise.parseSfLatency(new java.util.ArrayList<>(),nowNs).reject,
+                "only-refresh");
+            // Full parse: SF preferred, diag recorded.
+            Precise.resetDeepForTest();
+            StringBuilder rawSf=new StringBuilder(
+                "@@ID@@\nuid=0(root)\n@@FRAME@@\nPKG com.example.game\n");
+            for(String l:a16) rawSf.append(l).append("\n");
+            rawSf.append("@@SFLIST@@\nSurfaceView[com.example.game/com.example.game.Main]#0\n");
+            rawSf.append("SFLAYER SurfaceView[com.example.game/com.example.game.Main]#0\n@@SFLAT@@\n");
+            for(String l:sf) rawSf.append(l).append("\n");
+            rawSf.append("@@END@@");
+            Precise.parse(rawSf.toString(),false,"Root",
+                ShellService.NEED_FPS,"");
+            eq("fps sf preferred in cache",
+                Precise.snapshotForTest().get("fps"),"120 FPS");
+            ok("fps frame diag source",
+                Precise.frameDiagForTest().contains("source=surfaceflinger")
+                &&Precise.frameDiagForTest().contains("pkg=com.example.game"));
+            // SF only-refresh falls through to gfxinfo honestly.
+            Precise.resetDeepForTest();
+            StringBuilder rawGfx=new StringBuilder(
+                "@@ID@@\nuid=0(root)\n@@FRAME@@\nPKG com.example.app\n");
+            for(String l:a16) rawGfx.append(l).append("\n");
+            rawGfx.append("@@SFLIST@@\ncom.example.app/com.example.app.Main#0\n");
+            rawGfx.append("SFLAYER com.example.app/com.example.app.Main#0\n@@SFLAT@@\n8333333\n@@END@@");
+            Precise.parse(rawGfx.toString(),false,"Root",
+                ShellService.NEED_FPS,"");
+            eq("fps gfx fallback in cache",
+                Precise.snapshotForTest().get("fps"),"60 FPS");
+            ok("fps frame diag fallback",
+                Precise.frameDiagForTest().contains("source=gfxinfo")
+                &&Precise.frameDiagForTest().contains("sfReject=only-refresh"));
+        }
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
     }

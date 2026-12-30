@@ -216,12 +216,28 @@ public class ShellService extends Binder {
         + "'pd|pps|typec|power role|data role|sink|source|voltage|current|charging|port' "
         + "| grep -viE 'serial|imei|address|vendor|product|device name' | head -n 100; "
         + "tm usb; ";
+    // FPS sources: gfxinfo framestats (HWUI frames) + SurfaceFlinger
+    // --latency for the foreground layer (game/SurfaceView frames).
+    // pkg is validated to [a-zA-Z0-9_.]+ before any use; the layer
+    // name is passed as ONE quoted argument, never interpolated.
     private static final String FRAME =
         "echo @@FRAME@@; "
         + "pkg=$(timeout 1 dumpsys activity activities 2>/dev/null | grep -m1 -E 'topResumedActivity|ResumedActivity' "
         + "| sed -n 's/.* \\([a-zA-Z0-9_.]*\\)\\/.*/\\1/p'); "
+        + "case \"$pkg\" in *[!a-zA-Z0-9_.]*) pkg=;; esac; "
         + "echo \"PKG $pkg\"; "
-        + "if [ -n \"$pkg\" ]; then timeout 2 dumpsys gfxinfo \"$pkg\" framestats 2>/dev/null | tail -n 300; fi; "
+        + "if [ -n \"$pkg\" ]; then "
+        + "timeout 2 dumpsys gfxinfo \"$pkg\" framestats 2>/dev/null | tail -n 300; "
+        + "echo @@SFLIST@@; "
+        + "layers=$(timeout 2 dumpsys SurfaceFlinger --list 2>/dev/null | grep -F \"$pkg\" | head -n 20); "
+        + "printf '%s\\n' \"$layers\"; "
+        + "layer=$(printf '%s\\n' \"$layers\" | grep -m1 'SurfaceView'); "
+        + "if [ -z \"$layer\" ]; then layer=$(printf '%s\\n' \"$layers\" | head -n 1); fi; "
+        + "case \"$layer\" in *RequestedLayerState\\{*) layer=${layer#*RequestedLayerState\\{}; layer=${layer%%\\}*};; esac; "
+        + "layer=$(printf '%s' \"$layer\" | sed 's/^ *//;s/ *$//'); "
+        + "echo \"SFLAYER $layer\"; echo @@SFLAT@@; "
+        + "if [ -n \"$layer\" ]; then timeout 2 dumpsys SurfaceFlinger --latency \"$layer\" 2>/dev/null | tail -n 140; fi; "
+        + "fi; "
         + "tm frame; ";
     private static final String PS_KEYS =
         "type online present status health voltage_now voltage_max voltage_min "
