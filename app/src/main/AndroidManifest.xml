@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.modern.overlayinfo">
+    package="com.modern.overlayinfo.newui">
 
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -22,7 +22,7 @@
     </queries>
 
     <application
-        android:label="ModernOverlayInfo"
+        android:label="ModernOverlayInfo New UI"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme"
         android:allowBackup="true"
@@ -48,7 +48,7 @@
         </service>
 
         <service android:name=".LyricsListenerService"
-            android:label="ModernOverlayInfo lyrics"
+            android:label="ModernOverlayInfo New UI lyrics"
             android:exported="false"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
@@ -58,7 +58,7 @@
 
         <service android:name=".OverlayTileService"
             android:exported="true"
-            android:label="Overlay"
+            android:label="Overlay · New UI"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -72,7 +72,7 @@
 
         <service android:name=".LyricsTileService"
             android:exported="true"
-            android:label="Lyrics"
+            android:label="Lyrics · New UI"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -84,7 +84,7 @@
 
         <service android:name=".BroadcastTileService"
             android:exported="true"
-            android:label="Broadcast"
+            android:label="Broadcast · New UI"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -105,7 +105,7 @@
         </receiver>
 
         <provider android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="com.modern.overlayinfo.shizuku"
+            android:authorities="com.modern.overlayinfo.newui.shizuku"
             android:enabled="true"
             android:exported="true"
             android:multiprocess="false"

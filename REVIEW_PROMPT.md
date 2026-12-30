@@ -1,6 +1,6 @@
 # Prompt for Google AI code review
 
-Review this Android project (ModernOverlayInfo) as a senior Android engineer. Read the actual code, not just the README.
+Review this Android project (ModernOverlayInfo New UI, package com.modern.overlayinfo.newui, a separate new app beside the original ModernOverlayInfo) as a senior Android engineer. Read the actual code, not just the README.
 
 Check specifically:
 1. Bugs, crashes, race conditions, memory leaks, ANR risks

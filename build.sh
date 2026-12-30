@@ -10,8 +10,8 @@
 # whoever holds it can sign same-certificate updates.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION_CODE=97
-VERSION_NAME=1.10.25-stable
+VERSION_CODE=1
+VERSION_NAME=1.0.0-beta
 TC="$HOME/workspace/toolchain"
 # Toolchain first; else existing JAVA_HOME/ANDROID_HOME; else common SDKs.
 if [ -x "$TC/jdk-17.0.21.1+2/bin/javac" ]; then
@@ -85,9 +85,9 @@ MOI_KEY_PASS="${MOI_KEY_PASS:-$MOI_KS_PASS}"
 echo "Signing with keystore: $MOI_KEYSTORE (alias $MOI_KEY_ALIAS)"
 "$BT/apksigner" sign --ks "$MOI_KEYSTORE" --ks-key-alias "$MOI_KEY_ALIAS" \
   --ks-pass "pass:$MOI_KS_PASS" --key-pass "pass:$MOI_KEY_PASS" \
-  --out "ModernOverlayInfo-v${VERSION_NAME}.apk" build/aligned.apk
-cp "ModernOverlayInfo-v${VERSION_NAME}.apk" ModernOverlayInfo-stable.apk
-cp "ModernOverlayInfo-v${VERSION_NAME}.apk" ModernOverlayInfo.apk
-"$BT/apksigner" verify --verbose "ModernOverlayInfo-v${VERSION_NAME}.apk" | head -5 || true
-"$BT/aapt2" dump badging "ModernOverlayInfo-v${VERSION_NAME}.apk" | head -3 || true
-ls -lh "ModernOverlayInfo-v${VERSION_NAME}.apk" ModernOverlayInfo-stable.apk ModernOverlayInfo.apk
+  --out "ModernOverlayInfo-v${VERSION_NAME}-new-ui.apk" build/aligned.apk
+cp "ModernOverlayInfo-v${VERSION_NAME}-new-ui.apk" ModernOverlayInfo-beta-new-ui.apk
+cp "ModernOverlayInfo-v${VERSION_NAME}-new-ui.apk" ModernOverlayInfo-new-ui.apk
+"$BT/apksigner" verify --verbose "ModernOverlayInfo-v${VERSION_NAME}-new-ui.apk" | head -5 || true
+"$BT/aapt2" dump badging "ModernOverlayInfo-v${VERSION_NAME}-new-ui.apk" | head -3 || true
+ls -lh "ModernOverlayInfo-v${VERSION_NAME}-new-ui.apk" ModernOverlayInfo-beta-new-ui.apk ModernOverlayInfo-new-ui.apk

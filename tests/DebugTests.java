@@ -1,4 +1,4 @@
-package com.modern.overlayinfo;
+package com.modern.overlayinfo.newui;
 import java.util.*;
 /** JVM regression tests for pure logic. Run via tests/run.sh (not in APK).
  *  NOTE v1.5.6: suite reconstructed after an editing accident truncated
@@ -453,11 +453,11 @@ public class DebugTests {
         ok("other layout fraction",TrafficAnimation.layoutFraction("fade",0.4f)==0.4f);
         try {
             String animFx=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/AnimFx.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/AnimFx.java")),"UTF-8");
             String svc=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
             String main=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             ok("bounce one visual path",animFx.contains("applyBounce(tv, p)")
                 &&animFx.contains("applyBounce(tv, f)")
                 &&animFx.contains("centrePivot(tv)")
@@ -601,13 +601,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.10.25-stable");
-        ok("changelog has 1.6.7",Changelog.hasVersion("1.6.7-beta"));
-        ok("changelog has 1.6.6",Changelog.hasVersion("1.6.6-beta"));
-        ok("changelog has 1.6.5",Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog has 1.6.4",Changelog.hasVersion("v1.6.4-beta"));
+        eq("changelog latest",Changelog.latestVersion(),"v1.0.0-beta");
+        ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
+        ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
+        ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
+        ok("changelog one entry so far",Changelog.entries().size()==1);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.10.25-stable") && Changelog.entries().size()>=5);
+            .equals("v1.0.0-beta") && Changelog.entries().size()>=1);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -633,10 +633,10 @@ public class DebugTests {
         // Debug .md export builder + filename.
         java.util.Date when=new java.util.Date(1798000000000L);
         ok("md filename",DebugLog.exportFileName("1.6.6-beta",when)
-            .matches("ModernOverlayInfo-debug-v1\\.6\\.6-beta-\\d{8}-\\d{4}\\.md"));
+            .matches("ModernOverlayInfo-new-ui-debug-v1\\.6\\.6-beta-\\d{8}-\\d{4}\\.md"));
         String md=DebugLog.markdownReport("All","1.6.6-beta",
             "REDMAGIC NX779J \u00b7 Android 16",when);
-        ok("md title/version/device",md.startsWith("# ModernOverlayInfo debug log")
+        ok("md title/version/device",md.startsWith("# ModernOverlayInfo New UI debug log")
             && md.contains("Version: v1.6.6-beta") && md.contains("NX779J"));
         ok("md counters/labels/events",md.contains("## Counters")
             && md.contains("## Per-label totals") && md.contains("## Events")
@@ -739,9 +739,9 @@ public class DebugTests {
         ok("subtitle no usb-c",!MainActivity.homeSubtitle(6000,false,"","",true,true).contains("USB-C"));
         try {
             String main=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String theme=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Theme.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Theme.java")),"UTF-8");
             ok("today text rows no graph",main.contains("Charged today")
                 &&main.contains("Avg discharge")&&!main.contains("TodayGraph")
                 &&!theme.contains("TodayGraphView")&&!main.contains("All \u00b7 24h"));
@@ -751,9 +751,9 @@ public class DebugTests {
             ok("protocols section passive",main.contains("AVAILABLE PROTOCOLS")
                 &&main.contains("no simulation or probing"));
         } catch (Exception e) { ok("source assertions readable",false); }
-        ok("changelog 1.6.8 kept",Changelog.hasVersion("1.6.8-beta"));
+        ok("changelog old 1.6.8 gone (restarted)",!Changelog.hasVersion("1.6.8-beta"));
         // v1.6.9 crash-fix regressions
-        ok("changelog 1.6.9 kept",Changelog.hasVersion("1.6.9-beta"));
+        ok("changelog old 1.6.9 gone (restarted)",!Changelog.hasVersion("1.6.9-beta"));
         ok("finite guards",Sessions.finite(Double.NaN)==0
             &&Sessions.finite(Double.POSITIVE_INFINITY)==0
             &&Sessions.finite(3.5)==3.5);
@@ -764,11 +764,11 @@ public class DebugTests {
         ok("precise parse never throws",parseSafe);
         try {
             String main=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String sess=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Sessions.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
             String store=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Store.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Store.java")),"UTF-8");
             ok("startup safe page guard",main.contains("showPageSafe")
                 &&main.contains("Home could not load saved data"));
             ok("insets no page rebuild",!main.contains(
@@ -821,16 +821,16 @@ public class DebugTests {
         ok("fractional discharge 60s accumulates",frac>4.0&&frac<4.4);
         eq("fmtMah fractional",MainActivity.fmtMah(frac),"4.2");
         eq("fmtMah integer large",MainActivity.fmtMah(1284.4),"1,284");
-        ok("changelog 1.9.5 latest",Changelog.hasVersion("1.9.4-stable")
-            &&Changelog.hasVersion("1.9.3-stable")
-            &&Changelog.hasVersion("1.9.2-stable")
-            &&Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.10.25-stable"));
+        ok("changelog new app latest",Changelog.hasVersion("1.0.0-beta")
+            &&!Changelog.hasVersion("1.9.3-stable")
+            &&!Changelog.hasVersion("1.9.2-stable")
+            &&!Changelog.hasVersion("1.9.1-beta")
+            &&Changelog.latestVersion().equals("v1.0.0-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Sessions.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
             String main=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             // No bare optDouble(key) without fallback anywhere in Sessions
             ok("no bare optDouble NaN trap",
                 !sess.contains(".optDouble(\"")&&!sess.contains(".optDouble(0)"));
@@ -1106,9 +1106,9 @@ public class DebugTests {
         ok("shell padding immersive zero",padI[0]==0&&padI[1]==0);
         try {
             String storeSrc=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Store.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Store.java")),"UTF-8");
             String mainSrc=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String manifest=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/AndroidManifest.xml")),"UTF-8");
             // API keys never in export/import allowlists
@@ -1223,9 +1223,9 @@ public class DebugTests {
         // Source wiring: matching UI + diagnostics + search-first clients
         try {
             String lyrSrc=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Lyrics.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Lyrics.java")),"UTF-8");
             String mainSrc2=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             ok("search-first clients",lyrSrc.contains("lrclibCandidates")
                 &&lyrSrc.contains("neteaseCandidates")
                 &&lyrSrc.contains("biniCandidates")
@@ -1292,7 +1292,7 @@ public class DebugTests {
         ok("matcher version bumped",LyricMatch.MATCHER_VERSION>=4);
         try {
             String lyr=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Lyrics.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Lyrics.java")),"UTF-8");
             ok("auto pass1 cleaned first",lyr.contains("pass == 1 && !cleanedQuery"));
             ok("search autopick pass1 only",lyr.contains("if (pass == 2) return null"));
             ok("null exact memoized",lyr.contains("memoPut(memoKey, r == null ? new Parsed()"));
@@ -1344,11 +1344,11 @@ public class DebugTests {
         // Source wiring
         try {
             String lyrSrc=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Lyrics.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Lyrics.java")),"UTF-8");
             String mainSrc2=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String storeSrc=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Store.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Store.java")),"UTF-8");
             ok("cand initialized src",lyrSrc.contains(
                 "Candidate c = new LyricMatch.Candidate()"));
             ok("cache prune wired",lyrSrc.contains("pruneExpiredCache")
@@ -1389,11 +1389,11 @@ public class DebugTests {
         // Source wiring: outline per-line + gravity offset, time format
         try {
             String otv=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OutlineTextView.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OutlineTextView.java")),"UTF-8");
             String main3=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String store3=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Store.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Store.java")),"UTF-8");
             ok("outline gravity offset wired",otv.contains("verticalOffsetPx(layout)")
                 &&otv.contains("getLineBaseline(line)"));
             ok("time format picker wired",main3.contains("TIME FORMAT")
@@ -1412,7 +1412,7 @@ public class DebugTests {
             TextFx.outlineStrokePx(16f,70)<TextFx.outlineStrokePx(20f,70));
         try {
             String otv2=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OutlineTextView.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OutlineTextView.java")),"UTF-8");
             ok("outline per span run",otv2.contains("drawFxRun")
                 &&otv2.contains("RelativeSizeSpan")
                 &&otv2.contains("effectiveSizePx"));
@@ -1501,11 +1501,11 @@ public class DebugTests {
             TimeFormat.H12_LOWER_SEC);
         try {
             String main4=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String lyr4=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Lyrics.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Lyrics.java")),"UTF-8");
             String svc4=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
             String man4=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/AndroidManifest.xml")),"UTF-8");
             int st=main4.indexOf("View lyricsStepperRow(");
@@ -1525,7 +1525,7 @@ public class DebugTests {
                 &&lyr4.contains("if (!masterOn(ctx)) return null; // no media-session")
                 &&svc4.contains("Lyrics.masterOn(store)"));
             ok("lyrics qs tile manifest",man4.contains(".LyricsTileService")
-                &&man4.contains("android:label=\"Lyrics\""));
+                &&man4.contains("android:label=\"Lyrics \u00b7 New UI\""));
             ok("lyric notification actions",svc4.contains("Previous lyric")
                 &&svc4.contains("Next lyric")
                 &&svc4.contains("ACTION_LYRIC_PREV")
@@ -1554,11 +1554,11 @@ public class DebugTests {
         eq("intro plain",Lyrics.introDurationMs(60000,-1,false),2000L);
         try {
             String main5=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String lyr5=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Lyrics.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Lyrics.java")),"UTF-8");
             String svc5=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
             int gen=main5.indexOf("sectionHead(\"GENERAL\")");
             int lyrSec=main5.indexOf("sectionHead(\"LYRICS\")",gen);
             int alerts=main5.indexOf("buildAlertsSection(page);",gen);
@@ -1614,9 +1614,9 @@ public class DebugTests {
         ok("cycle before deadline",!Lyrics.cycleTimedOut(1000,999));
         try {
             String lyr6=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Lyrics.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Lyrics.java")),"UTF-8");
             String svc6=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
             ok("no tier-not-delivered rejection",
                 !lyr6.contains("not delivered"));
             ok("held fallback wired",lyr6.contains("held as fallback")
@@ -1684,17 +1684,17 @@ public class DebugTests {
         eq("grace remaining plugged",AutoMode.disconnectGraceRemainingMs(true,1000,2500),0L);
         try {
             String svc7=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
             String lis7=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/LyricsListenerService.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/LyricsListenerService.java")),"UTF-8");
             String tile7=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayTileService.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayTileService.java")),"UTF-8");
             String met7=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Metrics.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Metrics.java")),"UTF-8");
             String main7=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String rec7=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Receivers.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Receivers.java")),"UTF-8");
             ok("volatile instances",svc7.contains("static volatile OverlayService instance")
                 &&lis7.contains("static volatile LyricsListenerService instance"));
             int osc=svc7.indexOf("onStartCommand");
@@ -1844,17 +1844,17 @@ public class DebugTests {
         ok("root granted keeps last ok",!RootHelper.clearsLastOk(RootHelper.GRANTED));
         try {
             String store2=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Store.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Store.java")),"UTF-8");
             String sess2=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Sessions.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
             String lyr2=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Lyrics.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Lyrics.java")),"UTF-8");
             String svc2=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
             String main2=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String root2=new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/RootHelper.java")),"UTF-8");
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/RootHelper.java")),"UTF-8");
             // getAll only in ClassCast fallback paths (6 sites)
             eq("store getAll fallback only",store2.split("prefs\\.getAll\\(\\)",-1).length-1,6);
             ok("sessions no getAll",!sess2.contains("getAll()"));
@@ -1997,7 +1997,7 @@ public class DebugTests {
         // FLAG_SECURE, unbind, env signing.
         try {
             java.io.File srcDir=new java.io.File(
-                "app/src/main/java/com/modern/overlayinfo");
+                "app/src/main/java/com/modern/overlayinfo/newui");
             StringBuilder threadSites=new StringBuilder();
             for(java.io.File jf:srcDir.listFiles()) {
                 if(!jf.getName().endsWith(".java")) continue;
@@ -2032,18 +2032,18 @@ public class DebugTests {
                 &&der.contains("device-transfer"));
             String main3=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             ok("key dialog FLAG_SECURE",main3.contains("FLAG_SECURE"));
             ok("key dialog no prefill",
                 !main3.contains("input.setText(Lyrics.apiKey"));
             String precise3=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/Precise.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/Precise.java")),"UTF-8");
             ok("shizuku unbind wired",precise3.contains("unbindUserService")
                 &&precise3.contains("onServiceDestroyed"));
             String shell3=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/ShellService.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/ShellService.java")),"UTF-8");
             ok("shell uid+enforce before destroy",
                 shell3.indexOf("getCallingUid")
                     <shell3.indexOf("System.exit")
@@ -2058,7 +2058,7 @@ public class DebugTests {
                 &&build3.contains("private-signing"));
             String root3=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/RootHelper.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/RootHelper.java")),"UTF-8");
             ok("root AtomicBoolean timedOut",root3.contains("AtomicBoolean"));
             ok("root no bare su",!root3.contains("\"su\","));
         } catch (Exception e) { ok("phase3 source readable",false); }
@@ -2125,7 +2125,7 @@ public class DebugTests {
             302,false,null,0));
         // User-Agent carries the current version constant.
         ok("ua current version",Lyrics.USER_AGENT.contains(
-            "ModernOverlayInfo/"+Changelog.CURRENT_VERSION));
+            "ModernOverlayInfo-NewUI/"+Changelog.CURRENT_VERSION));
         // CancellationToken deadline/cancel.
         Lyrics.CancellationToken expired=Lyrics.CancellationToken
             .withDeadline(System.currentTimeMillis()-1000);
@@ -2230,13 +2230,13 @@ public class DebugTests {
         try {
             String lyr4=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/Lyrics.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/Lyrics.java")),"UTF-8");
             String svc4=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
             String main4=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String build4=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("build.sh")),"UTF-8");
             ok("version constant matches build.sh",build4.contains(
@@ -2475,22 +2475,22 @@ public class DebugTests {
         try {
             String store5=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/Store.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/Store.java")),"UTF-8");
             String main5=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String svc5=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
             String otv5=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/OutlineTextView.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/OutlineTextView.java")),"UTF-8");
             String theme5=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/Theme.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/Theme.java")),"UTF-8");
             String batt5=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/Battery.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/Battery.java")),"UTF-8");
             ok("export throws not empty",
                 store5.contains("String exportJson() throws")
                 &&!store5.contains("return \"{}\";"));
@@ -2646,13 +2646,13 @@ public class DebugTests {
         try {
             String main6=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String theme6=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/Theme.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/Theme.java")),"UTF-8");
             String svc6=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get(
-                "app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                "app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
             String build6=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("build.sh")),"UTF-8");
             ok("dead views removed",!theme6.contains("BarsView")
@@ -2686,11 +2686,11 @@ public class DebugTests {
             ok("haptic clock tick",main6.contains("UiFactory.tick")
                 ||new String(java.nio.file.Files.readAllBytes(
                     java.nio.file.Paths.get(
-                    "app/src/main/java/com/modern/overlayinfo/UiFactory.java")),"UTF-8")
+                    "app/src/main/java/com/modern/overlayinfo/newui/UiFactory.java")),"UTF-8")
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 97",build6.contains("VERSION_CODE=97"));
+            ok("version code 1",build6.contains("VERSION_CODE=1"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2717,15 +2717,15 @@ public class DebugTests {
             } catch (Exception e) { ok("blob trim no throw "+e,false); }
             try {
                 String theme191=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Theme.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Theme.java")),"UTF-8");
                 String main191=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
                 String ui191=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/UiFactory.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/UiFactory.java")),"UTF-8");
                 String lyr191=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Lyrics.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Lyrics.java")),"UTF-8");
                 String svc191=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
                 ok("toggle clickable tap fix",theme191.contains("setClickable(true)"));
                 ok("compact pill inset bg",theme191.contains("UiFactory.compactBg")
                     &&ui191.contains("InsetDrawable"));
@@ -2747,11 +2747,11 @@ public class DebugTests {
                 String man192=new String(java.nio.file.Files.readAllBytes(
                     java.nio.file.Paths.get("app/src/main/AndroidManifest.xml")),"UTF-8");
                 String tile192=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/LyricsTileService.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/LyricsTileService.java")),"UTF-8");
                 String lyr192=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Lyrics.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Lyrics.java")),"UTF-8");
                 String main192=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
                 String build192=new String(java.nio.file.Files.readAllBytes(
                     java.nio.file.Paths.get("build.sh")),"UTF-8");
                 // ACTIVE_TILE is what makes requestListeningState honoured.
@@ -2762,30 +2762,31 @@ public class DebugTests {
                     &&tile192.contains("Lyrics.masterOn(new Store(this))"));
                 ok("tile refresh explicit component",
                     tile192.contains("requestListeningState")
-                    &&tile192.contains("com.modern.overlayinfo.LyricsTileService"));
+                    &&tile192.contains("com.modern.overlayinfo.newui.LyricsTileService"));
                 ok("master committed before tile refresh",
                     lyr192.contains("putBoolCommit(MASTER_KEY, on)"));
                 ok("settings row live sync from qs",
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("stable naming",build192.contains("VERSION_NAME=1.10.25-stable")
-                    &&build192.contains("VERSION_CODE=97")
-                    &&build192.contains("ModernOverlayInfo-stable.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.10.25-stable"));
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.0.0-beta")
+                    &&build192.contains("VERSION_CODE=1")
+                    &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
+                    &&build192.contains("-new-ui.apk")
+                    &&Changelog.CURRENT_VERSION.equals("1.0.0-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
         {
             try {
                 String tile193=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayTileService.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayTileService.java")),"UTF-8");
                 String main193=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
                 String store193=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Store.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Store.java")),"UTF-8");
                 String svc193=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
                 ok("overlay state committed not apply",
                     store193.contains("setOverlayOnCommit")
                     &&store193.contains("putBoolCommit(OVERLAY_KEY, on)")
@@ -2795,7 +2796,7 @@ public class DebugTests {
                     &&!tile193.contains("putBool(\"overlay_on\""));
                 ok("home toggle refreshes qs tile",
                     tile193.contains("requestListeningState")
-                    &&tile193.contains("com.modern.overlayinfo.OverlayTileService")
+                    &&tile193.contains("com.modern.overlayinfo.newui.OverlayTileService")
                     &&main193.contains("OverlayTileService.requestUpdate(this)"));
                 ok("qs toggle refreshes open home/modes switch",
                     main193.contains("Store.OVERLAY_KEY.equals(key)")
@@ -2822,11 +2823,11 @@ public class DebugTests {
                 &&AutoMode.DISCONNECT_GRACE_MS==2000);
             try {
                 String svc194=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
                 String main194=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
                 String met194=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Metrics.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Metrics.java")),"UTF-8");
                 ok("instant apply rebuilds from cache then precise async",
                     svc194.contains("static void modeChangedNow()")
                     &&svc194.indexOf("rebuildOverlay(b, cm);")
@@ -2877,7 +2878,7 @@ public class DebugTests {
                 Math.abs(ps195b.sample(-1.1,false,false,20000)+1.1)<1e-9);
             try {
                 String svc195=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
                 ok("overlay setText on text change",
                     svc195.contains("w.tv.setText(text);")
                     &&svc195.contains("text desync recovered")
@@ -2897,9 +2898,9 @@ public class DebugTests {
         {
             try {
                 String svc196=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
                 String main196=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
                 ok("notif mode actions wired",
                     svc196.contains("ACTION_MODE_PREV")&&svc196.contains("ACTION_MODE_NEXT")
                     &&svc196.contains("\"Prev mode\"")&&svc196.contains("\"Next mode\"")
@@ -2932,7 +2933,7 @@ public class DebugTests {
             eq("v198 title exact",nr198.title,"99% \u00b7 Charging \u00b7 5.9W");
             try {
                 String svc198=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
                 String lay198=new String(java.nio.file.Files.readAllBytes(
                     java.nio.file.Paths.get("app/src/main/res/layout/notif_charging_collapsed.xml")),"UTF-8");
                 ok("v198 custom collapsed wired with fallback",
@@ -3426,11 +3427,11 @@ public class DebugTests {
             eq("bc slot screen clamp",Broadcast.slotWidthPx(300,900),216);
             try {
                 String bc=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/Broadcast.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Broadcast.java")),"UTF-8");
                 String svc=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/OverlayService.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
                 String main=new String(java.nio.file.Files.readAllBytes(
-                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/MainActivity.java")),"UTF-8");
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
                 String man=new String(java.nio.file.Files.readAllBytes(
                     java.nio.file.Paths.get("app/src/main/AndroidManifest.xml")),"UTF-8");
                 ok("bc off zero fetch",bc.contains("bcRefreshSkippedMasterOff")
@@ -3577,7 +3578,7 @@ public class DebugTests {
                     &&svc.contains("DISCONNECT_GRACE_MS + 50")
                     &&!java.nio.file.Files.readString(
                         java.nio.file.Path.of(
-                        "app/src/main/java/com/modern/overlayinfo/ResourceStats.java"))
+                        "app/src/main/java/com/modern/overlayinfo/newui/ResourceStats.java"))
                         .contains("return elapsed()"));
                 // v1.10.13 per-function CPU profile + per-label refresh
                 DebugLog.resetForTest();
@@ -3612,10 +3613,10 @@ public class DebugTests {
                     && LabelRefresh.due(60000, 1000, 61000));
                 String metricsSrc = java.nio.file.Files.readString(
                     java.nio.file.Path.of(
-                    "app/src/main/java/com/modern/overlayinfo/Metrics.java"));
+                    "app/src/main/java/com/modern/overlayinfo/newui/Metrics.java"));
                 String storeSrc = java.nio.file.Files.readString(
                     java.nio.file.Path.of(
-                    "app/src/main/java/com/modern/overlayinfo/Store.java"));
+                    "app/src/main/java/com/modern/overlayinfo/newui/Store.java"));
                 ok("v1113 refresh+profile wired",
                     metricsSrc.contains("valueRefreshed")
                     && metricsSrc.contains("label:")
@@ -3714,9 +3715,9 @@ public class DebugTests {
                     !Broadcast.newsDeadlineExceeded(1000,20999)
                     &&Broadcast.newsDeadlineExceeded(1000,21000));
                 String lyrSvc=java.nio.file.Files.readString(
-                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/LyricsListenerService.java"));
+                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/newui/LyricsListenerService.java"));
                 String execSrc=java.nio.file.Files.readString(
-                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/Exec.java"));
+                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/newui/Exec.java"));
                 ok("phase1 lyrics notif filtered+debounced",
                     lyrSvc.contains("EXTRA_MEDIA_SESSION")
                     &&lyrSvc.contains("CATEGORY_TRANSPORT")
@@ -3757,9 +3758,9 @@ public class DebugTests {
                 ok("phase2 pd tier labelled in source",
                     Precise.class.getDeclaredMethods().length>0);
                 String precSrc=java.nio.file.Files.readString(
-                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/Precise.java"));
+                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/newui/Precise.java"));
                 String battSrc=java.nio.file.Files.readString(
-                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/Battery.java"));
+                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/newui/Battery.java"));
                 ok("phase2 honesty wired",
                     precSrc.contains("contractPairV")
                     &&precSrc.contains("livePairV")
@@ -3783,11 +3784,11 @@ public class DebugTests {
                 ok("daykey threadlocal",
                     Sessions.dayKey(0).length()==10);
                 String resSrc=java.nio.file.Files.readString(
-                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/ResourceStats.java"));
+                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/newui/ResourceStats.java"));
                 String shizSrc=java.nio.file.Files.readString(
-                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/ShizukuHelper.java"));
+                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/newui/ShizukuHelper.java"));
                 String dbgSrc=java.nio.file.Files.readString(
-                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/DebugLog.java"));
+                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/newui/DebugLog.java"));
                 ok("phase3 wired",
                     resSrc.contains("persist(ctx); return; // no fake flip")
                     &&!resSrc.contains("fgPhoneKnown = false")
@@ -3876,7 +3877,7 @@ public class DebugTests {
                     &&rep2.contains("evictedLogEvents=0")
                     &&Exec.healthSummary().contains("rejected=0"));
                 String cntSrc=java.nio.file.Files.readString(
-                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/DebugCounters.java"));
+                    java.nio.file.Path.of("app/src/main/java/com/modern/overlayinfo/newui/DebugCounters.java"));
                 ok("counters atomic zero-alloc wired",
                     cntSrc.contains("AtomicLong")
                     &&lyrSvc.contains("notifIgnoredNonMedia")
@@ -3904,11 +3905,11 @@ public class DebugTests {
                 "83 MB PSS \u00b7 native 63 \u00b7 Java 7 \u00b7 other 12 MB (background)");
             try {
                 String prec21=java.nio.file.Files.readString(java.nio.file.Path.of(
-                    "app/src/main/java/com/modern/overlayinfo/Precise.java"));
+                    "app/src/main/java/com/modern/overlayinfo/newui/Precise.java"));
                 String bc21=java.nio.file.Files.readString(java.nio.file.Path.of(
-                    "app/src/main/java/com/modern/overlayinfo/Broadcast.java"));
+                    "app/src/main/java/com/modern/overlayinfo/newui/Broadcast.java"));
                 String svc21=java.nio.file.Files.readString(java.nio.file.Path.of(
-                    "app/src/main/java/com/modern/overlayinfo/OverlayService.java"));
+                    "app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java"));
                 ok("no PD PD log",prec21.contains("\" pd=\"")
                     &&!prec21.contains("\" PD \" + orDash"));
                 ok("conditions in-flight guard",
@@ -3939,9 +3940,9 @@ public class DebugTests {
                 Battery.computeNetworkRate(-1,-1,0,5,5,1000).reset);
             try {
                 String svc22=java.nio.file.Files.readString(java.nio.file.Path.of(
-                    "app/src/main/java/com/modern/overlayinfo/OverlayService.java"));
+                    "app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java"));
                 String bat22=java.nio.file.Files.readString(java.nio.file.Path.of(
-                    "app/src/main/java/com/modern/overlayinfo/Battery.java"));
+                    "app/src/main/java/com/modern/overlayinfo/newui/Battery.java"));
                 ok("network stale cutoff 60s",
                     bat22.contains("NETWORK_STALE_MS = 60000")
                     &&!bat22.contains("now - lastNetAt > 10000"));

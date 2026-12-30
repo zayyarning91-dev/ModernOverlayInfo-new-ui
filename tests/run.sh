@@ -33,4 +33,4 @@ BT="$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -1)"; BT="${BT%/}"
 find app/src/main/java /tmp/moi-test-gen -name '*.java' > /tmp/moi-sources.txt
 echo tests/DebugTests.java >> /tmp/moi-sources.txt
 javac -encoding UTF-8 -source 8 -target 8 -classpath "$CP" -d /tmp/moi-test-classes @/tmp/moi-sources.txt
-java -cp "/tmp/moi-test-classes:$CP" com.modern.overlayinfo.DebugTests
+java -cp "/tmp/moi-test-classes:$CP" com.modern.overlayinfo.newui.DebugTests
