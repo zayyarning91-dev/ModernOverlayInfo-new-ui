@@ -22,14 +22,15 @@ import java.util.*;
 import rikka.shizuku.Shizuku;
 
 /**
- * Material You UI (exact approved concept). Home = battery only + top-left overlay button.
- * Overlay = pinned preview + Labels / Position & style segments. Modes. Settings.
+ * Material You UI. Home = battery hero/Now/Today/Health/Sessions
+ * (+ owner location row, overlay pill top-left). Overlay = pinned
+ * preview + Labels / Position & style segments. Modes. Settings.
  */
 public class MainActivity extends Activity
-        implements SettingsScreen.Host, ModesScreen.Host, OverlayScreen.Host {
+        implements SettingsScreen.Host, ModesScreen.Host, OverlayScreen.Host,
+        HomeScreen.Host {
     Store store; Sessions sessions; Metrics metrics;
     FrameLayout root; LinearLayout pageHost; LinearLayout navBar; LinearLayout shell;
-    TextView chipModeView;
     String tab = "home";
     String editModeId = "normal";
     boolean todayShowUsed = true;
@@ -61,15 +62,18 @@ public class MainActivity extends Activity
     // released. Session state survives tab switches here.
     OverlayScreen overlayScreen;
     final OverlayScreen.State overlayState = new OverlayScreen.State();
+    // Home screen (extracted, New UI redesign): owns its view
+    // refs and live in-place updates; disposed when the page is
+    // released. Session state survives tab switches here.
+    HomeScreen homeScreen;
+    final HomeScreen.State homeState = new HomeScreen.State();
     String subPageReturnTab; // Back target for sub-pages (Overlay cards)
     OutlineTextView broadcastPreview;
     android.animation.ValueAnimator broadcastPreviewAnim;
-    TextView homeLocationView;
-    // Overlay switch live refs (Home header + Modes hero): a QS
-    // tile toggle must update the open switch too (v1.9.3). The
-    // QS shade does not pause this activity, so the prefs
+    // Overlay switch live refs live in HomeScreen/ModesScreen:
+    // a QS tile toggle must update the open switch too (v1.9.3).
+    // The QS shade does not pause this activity, so the prefs
     // listener below (not onResume alone) refreshes in place.
-    Theme.ToggleView homeOverlayToggle;
     final SharedPreferences.OnSharedPreferenceChangeListener
             lyricsMasterListener = (prefs, key) -> {
         if (Lyrics.MASTER_KEY.equals(key))
@@ -93,40 +97,34 @@ public class MainActivity extends Activity
         else if ("overlay".equals(tab) && subPage == null
                 && overlayScreen != null)
             overlayScreen.refreshBanner();
-        else if ("home".equals(tab)) showTab(tab, false);
+        else if ("home".equals(tab) && subPage == null
+                && homeScreen != null)
+            // In place: overlay row mode name, scroll survives.
+            homeScreen.refreshModeRow();
     }
     void refreshOverlayToggles() {
         if (store == null) return;
-        boolean on = store.overlayOn();
-        if (homeOverlayToggle != null)
-            homeOverlayToggle.setChecked(on); // no notify: no loop
+        if (homeScreen != null) homeScreen.refreshOverlayToggle();
         if (modesScreen != null) modesScreen.refreshOverlayToggle();
     }
     void refreshLyricsMasterRow() {
         if (settingsScreen != null) settingsScreen.refreshLyricsMaster();
         if (overlayScreen != null) overlayScreen.refreshMasterCards();
+        // Lyrics master gates the Home finish-setup card (D4).
+        if (homeScreen != null) homeScreen.refreshSetup();
     }
     void refreshBroadcastMasterRow() {
         if (settingsScreen != null)
             settingsScreen.refreshBroadcastMaster();
         if (overlayScreen != null) overlayScreen.refreshMasterCards();
+        // Broadcast master gates the Home finish-setup card (D4).
+        if (homeScreen != null) homeScreen.refreshSetup();
     }
     boolean destroying = false;
     android.media.Ringtone previewRingtone;
     final Handler handler = new Handler(Looper.getMainLooper());
     Runnable refresher;
-    // Home live refs (updated in place so animations don't restart)
-    Theme.CellView cellView; Theme.HealthRingView healthRing;
-    TextView homePct, homeState, homeEta, homeLive;
-    TextView heroVolts, heroTemp, heroTempWord, heroCurrent, heroCurrentSub, heroPower, heroPowerSub;
-    TextView cardChgVal, cardChgSub, cardChgFoot, cardDisVal, cardDisSub, cardDisFoot;
-    TextView detailBadge; LinearLayout detailHost;
-    TextView todayTotalIn, todayTotalOut, todayNet, todayAvg, todayAvgDis;
-    TextView modelSub;
-    TextView healthValue, healthHeadPct, healthActual, healthWear, cyclesValue;
-    boolean homePlugged = false, homeAnimatedOnce = false;
     boolean foreground = false;
-    long homeBuiltAt = 0;
     private final Shizuku.OnBinderReceivedListener binderReceived = () -> {
         ShizukuHelper.sync(store);
         Precise.noteShizukuGranted(ShizukuHelper.granted());
@@ -305,10 +303,13 @@ public class MainActivity extends Activity
             refreshOverlayToggles();
         }
         store.loadModes();
-        // Broadcast: location auto-update when app opened (owner).
+        // Broadcast: location auto-update when app opened (owner,
+        // D1 row stays on Home). Broadcast.updateLocation is
+        // already zero-work when the Broadcast master or its
+        // Conditions section is OFF; the callback then only
+        // re-reads the stored place name for the row.
         Broadcast.updateLocation(this, store, () -> {
-            if (homeLocationView != null)
-                homeLocationView.setText(homeLocationText());
+            if (homeScreen != null) homeScreen.refreshLocation();
         });
         if (getIntent() != null && getIntent().getBooleanExtra(
                 "open_broadcast", false)) {
@@ -327,6 +328,14 @@ public class MainActivity extends Activity
         if (modesScreen != null && "modes".equals(tab)
                 && subPage == null)
             modesScreen.refreshInPlace();
+        // Returning from system permission settings / QS: Home
+        // setup card, mode row and location refresh in place.
+        if (homeScreen != null && "home".equals(tab)
+                && subPage == null) {
+            homeScreen.refreshSetup();
+            homeScreen.refreshModeRow();
+            homeScreen.refreshLocation();
+        }
         if (root == null) { buildShell(); applyBlackStatusBar(); }
         else { applyBlackStatusBar(); root.requestApplyInsets(); }
         applyAccent(new Battery(this).pluggedIn(), false);
@@ -549,23 +558,6 @@ public class MainActivity extends Activity
                     WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
         }
     }
-    static String rootModeText(boolean enabled, boolean granted) {
-        if (!enabled) return "Root mode OFF";
-        return granted ? "Root mode ON" : "Root mode ON \u00b7 not granted";
-    }
-    static String homeSubtitle(int designMah, boolean plugged, String who,
-                               String maxAvailable, boolean rootOn, boolean granted) {
-        String root = rootModeText(rootOn, granted);
-        if (!plugged) return designMah + " mAh \u00b7 " + root;
-        StringBuilder out = new StringBuilder();
-        if (who != null && !who.isEmpty()) out.append(who);
-        if (maxAvailable != null && !maxAvailable.isEmpty()) {
-            if (out.length() > 0) out.append(" \u00b7 ");
-            out.append("Max available ").append(maxAvailable);
-        }
-        if (out.length() == 0) out.append(designMah).append(" mAh");
-        return out + " \u00b7 " + root;
-    }
     void applyImmersive(boolean on) {
         Window w = getWindow();
         if (w == null) return;
@@ -592,8 +584,7 @@ public class MainActivity extends Activity
     }
     void stopUiAnimations() {
         if (accentAnim != null) accentAnim.cancel();
-        if (countAnim != null) countAnim.cancel();
-        if (cellView != null) cellView.stopAnimations();
+        if (homeScreen != null) homeScreen.stopAnimations();
         if (root != null) cancelAnimations(root);
     }
     void cancelAnimations(View v) {
@@ -607,22 +598,13 @@ public class MainActivity extends Activity
         stopUiAnimations();
         if (pageHost != null) pageHost.removeAllViews();
         if (root != null) for (int i = root.getChildCount() - 1; i >= 1; i--) root.removeViewAt(i);
-        chipModeView = null;
         debugLogView = debugCountView = debugFetchView = debugFetchCountView = debugCpuView = null;
         debugAddView = debugRemoveView = debugUpdateView = null;
         debugScrollView = null; debugChipViews.clear();
         disposeSettingsScreen();
         disposeModesScreen();
         disposeOverlayScreen();
-        homeOverlayToggle = null;
-        cellView = null; healthRing = null;
-        homePct = homeState = homeEta = homeLive = null;
-        heroVolts = heroTemp = heroTempWord = heroCurrent = heroCurrentSub = heroPower = heroPowerSub = null;
-        cardChgVal = cardChgSub = cardChgFoot = cardDisVal = cardDisSub = cardDisFoot = null;
-        detailBadge = null; detailHost = null;
-        todayTotalIn = todayTotalOut = todayNet = todayAvg = todayAvgDis = null;
-        modelSub = null;
-        healthValue = healthHeadPct = healthActual = healthWear = cyclesValue = null;
+        disposeHomeScreen();
         chargerHost = null;
     }
     /** Start/stop the service to match current settings (permission granted
@@ -645,6 +627,7 @@ public class MainActivity extends Activity
         if (landscapeAdjust) exitLandscapeAdjust();
         // Dismiss sheets so no window/dialog outlives the Activity.
         disposeOverlayScreen();
+        disposeHomeScreen();
         if (diagDialog != null) {
             try { diagDialog.dismiss(); } catch (Throwable ignored) {}
             diagDialog = null;
@@ -668,13 +651,15 @@ public class MainActivity extends Activity
             settingsScreen.refreshPermissionStatuses();
         if (code == 21 || code == 22) {
             Broadcast.updateLocation(this, store, () -> {
-                if (homeLocationView != null)
-                    homeLocationView.setText(homeLocationText());
+                if (homeScreen != null) homeScreen.refreshLocation();
             });
             OverlayService.broadcastChanged();
             if ("broadcast".equals(subPage)) showSubPage("broadcast");
-            else if ("home".equals(tab)) showTab("home", false);
         }
+        // Home finish-setup card reflects the grant in place.
+        if (homeScreen != null && "home".equals(tab)
+                && subPage == null)
+            homeScreen.refreshSetup();
     }
     public void requestBroadcastPermissions() {
         java.util.List<String> need = new ArrayList<>();
@@ -684,14 +669,6 @@ public class MainActivity extends Activity
             need.add(Manifest.permission.READ_CALENDAR);
         if (!need.isEmpty())
             requestPermissions(need.toArray(new String[0]), 21);
-    }
-    String homeLocationText() {
-        String name = Broadcast.locationName(store);
-        if (!name.isEmpty()) return "\uD83D\uDCCD " + name;
-        if (Broadcast.hasLocation(store)) return "\uD83D\uDCCD Location set";
-        return Broadcast.hasLocationPermission(this)
-                ? "\uD83D\uDCCD Locating\u2026"
-                : "\uD83D\uDCCD Location not set \u00B7 tap to grant";
     }
     public void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
     public boolean notificationsGranted() {
@@ -769,9 +746,9 @@ public class MainActivity extends Activity
     }
 
     /** Two state accents: charging peach/orange, discharging lavender/mint-teal.
-     *  Smooth 600ms colour lerp on plug change, then rebuild so captured
-     *  text/drawable colours follow too. */
-    ValueAnimator accentAnim, countAnim;
+     *  Smooth 600ms colour lerp on plug change; Home/Overlay then
+     *  recolour captured views in place (Modes rebuilds). */
+    ValueAnimator accentAnim;
     void applyAccent(boolean charging, boolean animate) {
         int target = charging ? Theme.ACCENT_CHG : Theme.ACCENT_DIS;
         Theme.chargingAccent = charging;
@@ -786,18 +763,27 @@ public class MainActivity extends Activity
         a.addUpdateListener(v -> {
             Theme.ACCENT = Theme.lerpColor(from, target, (Float) v.getAnimatedValue());
             if (root != null) root.invalidate();
-            if (cellView != null) cellView.invalidate();
-            if (healthRing != null) healthRing.invalidate();
         });
         a.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator anim) {
                 Theme.ACCENT = target;
-                // No page rebuild on Overlay/Settings (flash + lost focus);
-                // captured colours refresh on next tab entry.
-                if (!isDestroyed() && !"overlay".equals(tab) && !"settings".equals(tab))
-                    showTab(tab, false);
-                else if ("overlay".equals(tab) && overlayScreen != null)
+                // No page rebuild on Home/Overlay/Settings (flash
+                // + lost focus/scroll): Home recolours its captured
+                // accent views in place; Overlay refreshes live;
+                // Settings captured colours refresh on next entry.
+                // Modes keeps its rebuild (badges/why line).
+                if (isDestroyed()) return;
+                if ("home".equals(tab) && subPage == null
+                        && homeScreen != null) {
+                    homeScreen.refreshAccent();
+                    buildNav();
+                } else if ("overlay".equals(tab)
+                        && overlayScreen != null)
                     overlayScreen.refreshLive();
+                else if (!"overlay".equals(tab)
+                        && !"settings".equals(tab)
+                        && !"home".equals(tab))
+                    showTab(tab, false);
             }
         });
         a.start();
@@ -970,6 +956,7 @@ public class MainActivity extends Activity
         disposeSettingsScreen(); // rebuilt by buildSettings if needed
         disposeModesScreen(); // rebuilt by buildModes if needed
         disposeOverlayScreen(); // rebuilt below if needed
+        disposeHomeScreen(); // rebuilt by buildHome if needed
         subPage = null;
         subPageReturnTab = null;
         target = NavState.sanitizeTab(target);
@@ -1003,7 +990,6 @@ public class MainActivity extends Activity
             pageHost.addView(scroll, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
-            if ("home".equals(tab)) buildHeader(page);
             switch (tab) {
                 case "modes": buildModes(page); break;
                 case "settings": buildSettings(page); break;
@@ -1033,59 +1019,6 @@ public class MainActivity extends Activity
         }
     }
 
-    void buildHeader(LinearLayout page) {
-        // Compact approved header: model left, Overlay switch + mode right.
-        // No title block, no overlay preview on Home.
-        LinearLayout head = Theme.row(this);
-        LinearLayout modelTexts = Theme.col(this);
-        TextView model = Theme.text(this, "REDMAGIC 10 Air", 16, Theme.TEXT, true);
-        model.setSingleLine(true);
-        modelTexts.addView(model);
-        modelSub = Theme.text(this, homeSubtitle(store.designMah(), false,
-                "", "", store.rootEnabled(), store.rootGrantedHint()),
-                11, Theme.SUB, false);
-        modelSub.setSingleLine(true);
-        modelSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        Theme.margins(modelSub, this, 0, 2, 0, 0);
-        modelTexts.addView(modelSub);
-        head.addView(modelTexts, Theme.lpW(this, 1));
-        LinearLayout right = Theme.col(this);
-        right.setGravity(Gravity.END);
-        LinearLayout ovRow = Theme.row(this);
-        ovRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView ovLabel = Theme.text(this, "Overlay", 12, Theme.SUB, false);
-        ovLabel.setSingleLine(true);
-        ovRow.addView(ovLabel);
-        Theme.margins(ovLabel, this, 0, 0, 7, 0);
-        Theme.ToggleView ovToggle = Theme.toggle(this, store.overlayOn());
-        homeOverlayToggle = ovToggle;
-        ovToggle.setContentDescription("Overlay");
-        ovToggle.setOnCheckedChangeListener((v, on) -> setOverlay(on));
-        ovRow.addView(ovToggle);
-        right.addView(ovRow);
-        LinearLayout chip = Theme.row(this);
-        chip.setBackground(Theme.gradientPanel(this, Theme.PANEL2, Theme.PANEL, 999));
-        chip.setPadding(Theme.dp(this, 9), Theme.dp(this, 5), Theme.dp(this, 9), Theme.dp(this, 5));
-        Theme.IconView bolt = new Theme.IconView(this, "bolt", Theme.ACCENT);
-        chip.addView(bolt, new LinearLayout.LayoutParams(Theme.dp(this, 13), Theme.dp(this, 13)));
-        TextView chipMode = Theme.text(this, store.currentMode().name
-                + (store.autoMode() ? " · Auto" : " · Manual"), 11.5f, Theme.TEXT, true);
-        chipModeView = chipMode;
-        chipMode.setSingleLine(true);
-        Theme.margins(chipMode, this, 5, 0, 0, 0);
-        chip.addView(chipMode);
-        chip.setOnClickListener(v -> showTab("modes", true));
-        UiFactory.clickable(chip, "Current mode, open Modes");
-        chip.setForeground(UiFactory.rippleFg(this, 999));
-        LinearLayout chipRow = Theme.row(this);
-        chipRow.setGravity(Gravity.END);
-        chipRow.addView(chip);
-        Theme.margins(chipRow, this, 0, 6, 0, 0);
-        right.addView(chipRow);
-        head.addView(right);
-        Theme.margins(head, this, 0, 0, 0, 10);
-        page.addView(head);
-    }
     LinearLayout card(LinearLayout parent) {
         LinearLayout c = Theme.col(this);
         c.setBackground(Theme.panel(this, Theme.PANEL, 18, 0));
@@ -1140,7 +1073,8 @@ public class MainActivity extends Activity
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + getPackageName())),
                     "Could not open overlay permission");
-            if (!refreshModesInPlace()) showTab(tab, false);
+            if (!refreshModesInPlace() && !refreshHomeInPlace())
+                showTab(tab, false);
             return;
         }
         // Commit BEFORE service start/stop + tile refresh so every
@@ -1157,7 +1091,8 @@ public class MainActivity extends Activity
             else OverlayService.stop(this);
         }
         OverlayTileService.requestUpdate(this);
-        if (!refreshModesInPlace()) showTab(tab, false);
+        if (!refreshModesInPlace() && !refreshHomeInPlace())
+                showTab(tab, false);
     }
     /** Modes open: update switches/badges/why line in place
      *  instead of rebuilding the page. True when handled. */
@@ -1184,585 +1119,48 @@ public class MainActivity extends Activity
         if (!refreshModesInPlace()) showTab(tab, false);
     }
 
-    // ================= HOME (G Battery Cell, exact approved image) =================
-    String remainingMahText(Battery b) {
-        long counter = b.chargeCounterMah();
-        long design = store.designMah();
-        long remaining;
-        if (counter != Long.MIN_VALUE && counter > 0 && counter <= design * 1.15) remaining = counter;
-        else remaining = Math.round(Math.max(0, b.pct) * design / 100.0);
-        return String.format(Locale.US, "%,d mAh of %,d mAh", remaining, design);
-    }
-    View homeDivider() {
-        View d = new View(this);
-        d.setBackgroundColor(Theme.BORDER_SOFT);
-        LinearLayout.LayoutParams lp = Theme.full();
-        lp.height = 1;
-        lp.setMargins(0, Theme.dp(this, 4), 0, Theme.dp(this, 4));
-        d.setLayoutParams(lp);
-        return d;
-    }
-    LinearLayout heroStat(String label, TextView[] valOut, TextView[] subOut) {
-        LinearLayout c = Theme.col(this);
-        TextView l = Theme.text(this, label, 11, Theme.SUB, false);
-        l.setSingleLine(true);
-        c.addView(l);
-        TextView v = Theme.text(this, "--", 15, Theme.TEXT, true);
-        v.setSingleLine(true);
-        Theme.margins(v, this, 0, 2, 0, 0);
-        c.addView(v);
-        valOut[0] = v;
-        if (subOut != null) {
-            TextView s = Theme.text(this, "", 10.5f, Theme.FAINT, false);
-            s.setSingleLine(true);
-            Theme.margins(s, this, 0, 1, 0, 0);
-            c.addView(s);
-            subOut[0] = s;
+    // ================= HOME =================
+    // Home UI lives in HomeScreen (New UI redesign); this
+    // Activity is host/navigation only.
+    void disposeHomeScreen() {
+        if (homeScreen != null) {
+            homeScreen.dispose();
+            homeScreen = null;
         }
-        return c;
     }
     void buildHome(LinearLayout page) {
-        // Broadcast location (owner: shown on Home, auto-updated
-        // when app opened). Slim row, tap opens Broadcast Feed.
-        LinearLayout locRow = Theme.row(this);
-        locRow.setGravity(Gravity.CENTER_VERTICAL);
-        locRow.setBackground(Theme.panel(this, Theme.PANEL, 14, 0));
-        locRow.setPadding(Theme.dp(this, 12), Theme.dp(this, 8),
-                Theme.dp(this, 12), Theme.dp(this, 8));
-        homeLocationView = Theme.text(this, homeLocationText(),
-                12.5f, Theme.SUB, false);
-        homeLocationView.setSingleLine(true);
-        homeLocationView.setEllipsize(
-                android.text.TextUtils.TruncateAt.END);
-        locRow.addView(homeLocationView, Theme.lpW(this, 1));
-        TextView locChev = Theme.text(this, "\u203A", 18, Theme.FAINT, false);
-        locRow.addView(locChev);
-        locRow.setOnClickListener(v -> {
-            if (!Broadcast.hasLocationPermission(this))
-                requestBroadcastPermissions();
-            else showSubPage("broadcast");
-        });
-        UiFactory.clickable(locRow, "Location, open Broadcast Feed");
-        locRow.setForeground(UiFactory.rippleFg(this, 14));
-        LinearLayout.LayoutParams locLp = Theme.full();
-        locLp.setMargins(0, 0, 0, Theme.dp(this, 10));
-        page.addView(locRow, locLp);
-        Battery b = new Battery(this);
-        sessions.observeSession(b);
-        sessions.observeDaily(b);
-        sessions.seedTodayFromSession(b);
-        homePlugged = b.pluggedIn();
-        homeBuiltAt = System.currentTimeMillis();
-        boolean animate = !homeAnimatedOnce;
-        List<View> stagger = new ArrayList<>();
-        if (b.pluggedIn() && foreground) {
-            Precise.noteReason("Home foreground plugged");
-            Precise.ensure(this, store,
-                    new java.util.HashSet<>(java.util.Arrays.asList(
-                            "pd_protocol", "charger_live")), 15000, b);
-        }
-
-        // Setup banner (Phase 6): only when overlay permission is
-        // missing, so the overlay switch never silently does nothing.
-        if (!Settings.canDrawOverlays(this)) {
-            LinearLayout banner = Theme.col(this);
-            banner.setBackground(Theme.panel(this, Theme.WARN_BG, 16, Theme.WARN));
-            banner.setPadding(Theme.dp(this, 14), Theme.dp(this, 12),
-                    Theme.dp(this, 14), Theme.dp(this, 12));
-            banner.addView(Theme.text(this, "Overlay permission needed",
-                    14.5f, Theme.WARN, true));
-            TextView bannerSub = Theme.text(this,
-                    "Grant \u201cDisplay over other apps\u201d so the "
-                    + "status-bar overlay can show.", 12.5f, Theme.SUB, false);
-            Theme.margins(bannerSub, this, 0, 3, 0, 10);
-            banner.addView(bannerSub);
-            TextView grant = Theme.pillButton(this, "Grant overlay permission",
-                    true, v -> openSettingsIntent(new Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:" + getPackageName())),
-                            "Could not open overlay permission"));
-            banner.addView(grant);
-            LinearLayout.LayoutParams bannerLp = Theme.full();
-            bannerLp.setMargins(0, 0, 0, Theme.dp(this, 12));
-            page.addView(banner, bannerLp);
-            stagger.add(banner);
-        }
-
-        // ---- Smaller battery-cell hero: cell left, % centre, stats right ----
-        LinearLayout hero = Theme.col(this);
-        hero.setBackground(Theme.gradientPanel(this, Color.rgb(46, 32, 58), Color.rgb(29, 20, 42), 22));
-        hero.setPadding(Theme.dp(this, 12), Theme.dp(this, 10), Theme.dp(this, 14), Theme.dp(this, 10));
-        LinearLayout heroRow = Theme.row(this);
-        cellView = new Theme.CellView(this);
-        heroRow.addView(cellView, new LinearLayout.LayoutParams(Theme.dp(this, 82), Theme.dp(this, 118)));
-        LinearLayout centre = Theme.col(this);
-        homePct = Theme.text(this, animate ? "0%" : b.pct + "%", 30, Theme.TEXT, true);
-        homePct.setSingleLine(true);
-        centre.addView(homePct);
-        homeState = Theme.text(this, b.pluggedIn() ? "Charging" : "Discharging", 13, Theme.ACCENT, true);
-        homeState.setSingleLine(true);
-        Theme.margins(homeState, this, 0, 3, 0, 0);
-        centre.addView(homeState);
-        homeEta = Theme.text(this, "", 11, Theme.SUB, false);
-        homeEta.setSingleLine(true);
-        Theme.margins(homeEta, this, 0, 3, 0, 0);
-        centre.addView(homeEta);
-        heroRow.addView(centre, Theme.lpW(this, 1));
-        Theme.margins(centre, this, 10, 0, 6, 0);
-        LinearLayout stats = Theme.col(this);
-        TextView[] ref = new TextView[1], sub = new TextView[1];
-        stats.addView(heroStat("Voltage", ref, null)); heroVolts = ref[0];
-        stats.addView(homeDivider());
-        stats.addView(heroStat("Temperature", ref, sub)); heroTemp = ref[0]; heroTempWord = sub[0];
-        stats.addView(homeDivider());
-        stats.addView(heroStat("Current", ref, sub)); heroCurrent = ref[0]; heroCurrentSub = sub[0];
-        heroCurrent.setTextColor(Theme.ACCENT);
-        stats.addView(homeDivider());
-        stats.addView(heroStat("Power", ref, sub)); heroPower = ref[0]; heroPowerSub = sub[0];
-        heroRow.addView(stats, Theme.lpW(this, 0.95f));
-        hero.addView(heroRow);
-        LinearLayout.LayoutParams heroLp = Theme.full();
-        heroLp.setMargins(0, 0, 0, Theme.dp(this, 10));
-        page.addView(hero, heroLp);
-        stagger.add(hero);
-        cellView.setState(b.pct, b.pluggedIn(), animate);
-        if (animate && b.pct > 0) {
-            countAnim = ValueAnimator.ofInt(0, b.pct);
-            countAnim.setDuration(1200);
-            countAnim.setInterpolator(new android.view.animation.DecelerateInterpolator());
-            countAnim.addUpdateListener(a -> { if (homePct != null) homePct.setText(a.getAnimatedValue() + "%"); });
-            countAnim.start();
-        }
-
-        // ---- ONE merged In / Out card (approved compact image) ----
-        LinearLayout cdHead = Theme.row(this);
-        cdHead.addView(Theme.text(this, "Charging / Discharging", 14.5f, Theme.TEXT, true), Theme.lpW(this, 1));
-        homeLive = Theme.text(this, "● Live", 10.5f, Theme.ACCENT_DIS, false);
-        homeLive.setSingleLine(true);
-        cdHead.addView(homeLive);
-        Theme.margins(cdHead, this, 0, 0, 0, 7);
-        page.addView(cdHead);
-        LinearLayout merged = Theme.row(this);
-        merged.setBackground(Theme.panel(this, Color.rgb(34, 26, 48), 18, 0));
-        merged.setPadding(Theme.dp(this, 12), Theme.dp(this, 10), Theme.dp(this, 12), Theme.dp(this, 10));
-        TextView[][] chgRefs = new TextView[3][1], disRefs = new TextView[3][1];
-        merged.addView(stateCard(true, chgRefs), Theme.lpW(this, 1));
-        View divider = new View(this);
-        divider.setBackgroundColor(Theme.BORDER_SOFT);
-        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT);
-        divLp.setMargins(Theme.dp(this, 10), Theme.dp(this, 2), Theme.dp(this, 10), Theme.dp(this, 2));
-        merged.addView(divider, divLp);
-        merged.addView(stateCard(false, disRefs), Theme.lpW(this, 1));
-        cardChgVal = chgRefs[0][0]; cardChgSub = chgRefs[1][0]; cardChgFoot = chgRefs[2][0];
-        cardDisVal = disRefs[0][0]; cardDisSub = disRefs[1][0]; cardDisFoot = disRefs[2][0];
-        LinearLayout.LayoutParams mergedLp = Theme.full();
-        mergedLp.setMargins(0, 0, 0, Theme.dp(this, 10));
-        page.addView(merged, mergedLp);
-        stagger.add(merged);
-
-        // ---- Full state detail ----
-        LinearLayout detail = Theme.col(this);
-        detail.setBackground(Theme.panel(this, Color.rgb(34, 26, 48), 20, 0));
-        detail.setPadding(Theme.dp(this, 12), Theme.dp(this, 10), Theme.dp(this, 12), Theme.dp(this, 10));
-        LinearLayout dHead = Theme.row(this);
-        dHead.addView(Theme.text(this, "Detail", 14.5f, Theme.TEXT, true), Theme.lpW(this, 1));
-        detailBadge = Theme.text(this, b.pluggedIn() ? "Charging" : "Discharging", 10.5f, Theme.ACCENT, true);
-        detailBadge.setBackground(Theme.panel(this, Theme.withAlpha(Theme.ACCENT, 44), 999, 0));
-        detailBadge.setPadding(Theme.dp(this, 9), Theme.dp(this, 3), Theme.dp(this, 9), Theme.dp(this, 3));
-        dHead.addView(detailBadge);
-        detail.addView(dHead);
-        detailHost = Theme.col(this);
-        detail.addView(detailHost);
-        LinearLayout.LayoutParams dLp = Theme.full();
-        dLp.setMargins(0, 0, 0, Theme.dp(this, 10));
-        page.addView(detail, dLp);
-        stagger.add(detail);
-
-        // ---- Charger Data Check: smallest slim row, NO data on Home,
-        // no adapter reading until tapped inside (owner rule) ----
-        LinearLayout chargerRow = Theme.row(this);
-        chargerRow.setGravity(Gravity.CENTER_VERTICAL);
-        chargerRow.setBackground(Theme.panel(this, Color.rgb(34, 26, 48), 14, 0));
-        chargerRow.setPadding(Theme.dp(this, 12), Theme.dp(this, 7),
-                Theme.dp(this, 12), Theme.dp(this, 7));
-        Theme.IconView plugIcon = new Theme.IconView(this, "bolt", Theme.ACCENT);
-        chargerRow.addView(plugIcon, new LinearLayout.LayoutParams(Theme.dp(this, 16), Theme.dp(this, 16)));
-        TextView chargerTitle = Theme.text(this, "Charger Data Check (Root Mode)", 13, Theme.TEXT, false);
-        chargerTitle.setSingleLine(true);
-        Theme.margins(chargerTitle, this, 9, 0, 0, 0);
-        chargerRow.addView(chargerTitle, Theme.lpW(this, 1));
-        chargerRow.addView(Theme.text(this, "›", 18, Theme.FAINT, false));
-        chargerRow.setOnClickListener(v -> { chargerDeepRequested = false; showSubPage("charger"); });
-        UiFactory.clickable(chargerRow, "Charger Data Check (Root Mode)");
-        chargerRow.setForeground(UiFactory.rippleFg(this, 14));
-        LinearLayout.LayoutParams chargerLp = Theme.full();
-        chargerLp.setMargins(0, 0, 0, Theme.dp(this, 10));
-        page.addView(chargerRow, chargerLp);
-        stagger.add(chargerRow);
-
-        // ---- Today: TEXT ONLY (owner: no graph), rows exactly as
-        // approved images: Charged/Used/Net mAh+Wh, Avg charge and
-        // Avg discharge mA+W+Wh with Peak mA+W. ----
-        LinearLayout tHead = Theme.row(this);
-        LinearLayout tTitles = Theme.col(this);
-        tTitles.addView(Theme.text(this, "Today", 14.5f, Theme.TEXT, true));
-        String date = new java.text.SimpleDateFormat("EEE, d MMM \u00b7 00:00 \u2013 HH:mm", Locale.US)
-                .format(new java.util.Date());
-        TextView tDate = Theme.text(this, date, 11, Theme.FAINT, false);
-        Theme.margins(tDate, this, 0, 2, 0, 0);
-        tTitles.addView(tDate);
-        tHead.addView(tTitles, Theme.lpW(this, 1));
-        Theme.margins(tHead, this, 0, 0, 0, 9);
-        page.addView(tHead);
-        LinearLayout today = Theme.col(this);
-        today.setBackground(Theme.panel(this, Color.rgb(34, 26, 48), 20, 0));
-        today.setPadding(Theme.dp(this, 14), Theme.dp(this, 6),
-                Theme.dp(this, 14), Theme.dp(this, 6));
-        TextView[] refIn = new TextView[1], refOut = new TextView[1],
-                refNet = new TextView[1], refAvg = new TextView[1],
-                refAvgDis = new TextView[1];
-        today.addView(todayTextRow("Charged today", refIn, Theme.ACCENT_CHG));
-        today.addView(homeDivider());
-        today.addView(todayTextRow("Used today", refOut, Theme.ACCENT_DIS));
-        today.addView(homeDivider());
-        today.addView(todayTextRow("Net", refNet, Theme.ACCENT_DIS));
-        today.addView(homeDivider());
-        today.addView(todayTextRow("Avg charge", refAvg, Theme.ACCENT_CHG));
-        today.addView(homeDivider());
-        today.addView(todayTextRow("Avg discharge", refAvgDis, Theme.ACCENT_DIS));
-        todayTotalIn = refIn[0]; todayTotalOut = refOut[0];
-        todayNet = refNet[0]; todayAvg = refAvg[0]; todayAvgDis = refAvgDis[0];
-        LinearLayout.LayoutParams todayLp = Theme.full();
-        todayLp.setMargins(0, 0, 0, Theme.dp(this, 10));
-        page.addView(today, todayLp);
-        stagger.add(today);
-
-        // ---- Battery health ----
-        LinearLayout hHead = Theme.row(this);
-        hHead.addView(Theme.text(this, "Battery health", 14.5f, Theme.TEXT, true), Theme.lpW(this, 1));
-        healthHeadPct = Theme.text(this, "—", 12.5f, Theme.ACCENT_DIS, true);
-        hHead.addView(healthHeadPct);
-        Theme.margins(hHead, this, 0, 0, 0, 9);
-        page.addView(hHead);
-        LinearLayout health = Theme.row(this);
-        health.setBackground(Theme.panel(this, Color.rgb(34, 26, 48), 20, 0));
-        health.setPadding(Theme.dp(this, 12), Theme.dp(this, 10), Theme.dp(this, 12), Theme.dp(this, 10));
-        FrameLayout ringFrame = new FrameLayout(this);
-        healthRing = new Theme.HealthRingView(this);
-        ringFrame.addView(healthRing, new FrameLayout.LayoutParams(Theme.dp(this, 76), Theme.dp(this, 76)));
-        LinearLayout ringCentre = Theme.col(this);
-        ringCentre.setGravity(Gravity.CENTER_HORIZONTAL);
-        healthValue = Theme.text(this, "—", 19, Theme.TEXT, true);
-        healthValue.setGravity(Gravity.CENTER);
-        ringCentre.addView(healthValue);
-        TextView healthCap = Theme.text(this, "Health", 10.5f, Theme.FAINT, false);
-        healthCap.setGravity(Gravity.CENTER);
-        ringCentre.addView(healthCap);
-        FrameLayout.LayoutParams rcLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rcLp.gravity = Gravity.CENTER;
-        ringFrame.addView(ringCentre, rcLp);
-        health.addView(ringFrame, new LinearLayout.LayoutParams(Theme.dp(this, 80), Theme.dp(this, 80)));
-        LinearLayout hStats = Theme.col(this);
-        hStats.addView(healthRow("Actual capacity", ref)); healthActual = ref[0];
-        hStats.addView(healthRow("Wear", ref)); healthWear = ref[0];
-        hStats.addView(healthRow("Cycles", ref)); cyclesValue = ref[0];
-        health.addView(hStats, Theme.lpW(this, 1));
-        Theme.margins(hStats, this, 14, 0, 0, 0);
-        LinearLayout.LayoutParams healthLp = Theme.full();
-        healthLp.setMargins(0, 0, 0, Theme.dp(this, 10));
-        page.addView(health, healthLp);
-        stagger.add(health);
-
-        // ---- Session history ----
-        LinearLayout sHead = Theme.row(this);
-        sHead.addView(Theme.text(this, "Session history", 14.5f, Theme.TEXT, true), Theme.lpW(this, 1));
-        sHead.addView(Theme.text(this, "See all  ›", 11.5f, Theme.SUB, false));
-        Theme.margins(sHead, this, 0, 0, 0, 9);
-        page.addView(sHead);
-        LinearLayout hist = Theme.col(this);
-        hist.setBackground(Theme.panel(this, Color.rgb(34, 26, 48), 20, 0));
-        hist.setPadding(Theme.dp(this, 12), Theme.dp(this, 4), Theme.dp(this, 12), Theme.dp(this, 4));
-        // current session first
-        long curDelta = sessions.sessionMahDelta(b);
-        boolean sessPlugged = sessions.sessionPlugged();
-        hist.addView(sessionRow(sessPlugged,
-                (sessPlugged ? "Charging" : "Discharging") + " · Now",
-                "Started " + Sessions.startedText(sessions.sessionStartedAt())
-                        + " · " + Battery.duration(sessions.sessionMinutes()),
-                (curDelta > 0 ? "+" : "") + String.format(Locale.US, "%,d", curDelta) + " mAh",
-                (sessPlugged ? "" : "-") + Battery.trim(sessions.avgWatts(), 1) + " W avg"));
-        List<String> history = sessions.history();
-        for (int i = 0; i < Math.min(6, history.size()); i++) {
-            String line = history.get(i);
-            boolean chg = line.startsWith("Charge");
-            hist.addView(sessionRow(chg, chg ? "Charging" : "Discharging", line, "", "›"));
-        }
-        if (history.isEmpty()) {
-            TextView none = Theme.text(this, "Completed sessions will appear here", 12, Theme.FAINT, false);
-            Theme.margins(none, this, 0, 8, 0, 8);
-            hist.addView(none);
-        }
-        page.addView(hist);
-        stagger.add(hist);
-
-        updateHomeValues(b, animate);
-        if (animate) {
-            homeAnimatedOnce = true;
-            for (int i = 0; i < stagger.size(); i++) {
-                View v = stagger.get(i);
-                v.setAlpha(0f);
-                v.setTranslationY(Theme.dp(this, 6));
-                v.animate().alpha(1f).translationY(0)
-                        .setStartDelay(i * 35L).setDuration(700).start();
-            }
-        }
+        disposeHomeScreen();
+        homeScreen = new HomeScreen(this, homeState);
+        homeScreen.build(page);
     }
-    LinearLayout stateCard(boolean charging, TextView[][] refs) {
-        LinearLayout c = Theme.col(this);
-        LinearLayout head = Theme.row(this);
-        Theme.IconView icon = new Theme.IconView(this, charging ? "bolt" : "down",
-                charging ? Theme.ACCENT_CHG : Theme.ACCENT_DIS);
-        head.addView(icon, new LinearLayout.LayoutParams(Theme.dp(this, 16), Theme.dp(this, 16)));
-        TextView title = Theme.text(this, charging ? "IN" : "OUT", 12,
-                charging ? Theme.ACCENT_CHG : Theme.ACCENT_DIS, true);
-        Theme.margins(title, this, 5, 0, 0, 0);
-        head.addView(title);
-        c.addView(head);
-        TextView state = Theme.text(this, charging ? "Charging" : "Discharging", 10.5f, Theme.FAINT, false);
-        state.setSingleLine(true);
-        Theme.margins(state, this, 21, 1, 0, 0);
-        c.addView(state);
-        TextView val = Theme.text(this, "-- mA", 20, charging ? Theme.ACCENT_CHG : Theme.ACCENT_DIS, true);
-        val.setSingleLine(true);
-        Theme.margins(val, this, 0, 7, 0, 0);
-        c.addView(val);
-        refs[0][0] = val;
-        TextView sub = Theme.text(this, "--", 11, Theme.SUB, false);
-        sub.setSingleLine(true);
-        Theme.margins(sub, this, 0, 2, 0, 0);
-        c.addView(sub);
-        refs[1][0] = sub;
-        TextView foot = Theme.text(this, "--", 10.5f, Theme.SUB, false);
-        foot.setSingleLine(true);
-        Theme.margins(foot, this, 0, 5, 0, 0);
-        c.addView(foot);
-        refs[2][0] = foot;
-        return c;
-    }
-    /** 1 decimal under 10 mAh so fractional accumulation is visible
-     *  within a minute; integer above. Pure/testable. */
-    static String fmtMah(double v) {
-        double a = Math.abs(v);
-        return a < 10 ? String.format(Locale.US, "%.1f", v)
-                : String.format(Locale.US, "%,d", Math.round(v));
-    }
-    LinearLayout todayTextRow(String label, TextView[] valOut, int accent) {
-        LinearLayout r = Theme.row(this);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, Theme.dp(this, 8), 0, Theme.dp(this, 8));
-        TextView l = Theme.text(this, label, 13.5f, Theme.TEXT, false);
-        l.setSingleLine(true);
-        r.addView(l, Theme.lpW(this, 1));
-        TextView v = Theme.text(this, "--", 13.5f, accent, true);
-        v.setGravity(Gravity.END);
-        v.setMaxLines(2);
-        Theme.margins(v, this, 10, 0, 0, 0);
-        r.addView(v);
-        valOut[0] = v;
-        return r;
-    }
-    LinearLayout healthRow(String label, TextView[] valOut) {
-        LinearLayout r = Theme.row(this);
-        r.setPadding(0, Theme.dp(this, 5), 0, Theme.dp(this, 5));
-        TextView l = Theme.text(this, label, 12, Theme.SUB, false);
-        l.setSingleLine(true);
-        r.addView(l, Theme.lpW(this, 1));
-        TextView v = Theme.text(this, "--", 13, Theme.TEXT, true);
-        v.setGravity(Gravity.END);
-        v.setSingleLine(true);
-        Theme.margins(v, this, 10, 0, 0, 0);
-        r.addView(v);
-        valOut[0] = v;
-        return r;
-    }
-    LinearLayout sessionRow(boolean charging, String title, String sub, String right, String rightSub) {
-        LinearLayout r = Theme.row(this);
-        r.setPadding(0, Theme.dp(this, 6), 0, Theme.dp(this, 6));
-        FrameLayout box = new FrameLayout(this);
-        box.setBackground(Theme.panel(this,
-                Theme.withAlpha(charging ? Theme.ACCENT_CHG : Theme.ACCENT_DIS, 70), 999, 0));
-        Theme.IconView icon = new Theme.IconView(this, charging ? "bolt" : "down",
-                charging ? Theme.ACCENT_CHG : Theme.ACCENT_DIS);
-        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Theme.dp(this, 17), Theme.dp(this, 17));
-        ip.gravity = Gravity.CENTER;
-        box.addView(icon, ip);
-        r.addView(box, new LinearLayout.LayoutParams(Theme.dp(this, 30), Theme.dp(this, 30)));
-        LinearLayout texts = Theme.col(this);
-        TextView t = Theme.text(this, title, 12.5f, Theme.TEXT, true);
-        t.setSingleLine(true);
-        texts.addView(t);
-        TextView s = Theme.text(this, sub, 11, Theme.FAINT, false);
-        s.setMaxLines(2);
-        Theme.margins(s, this, 0, 2, 0, 0);
-        texts.addView(s);
-        r.addView(texts, Theme.lpW(this, 1));
-        Theme.margins(texts, this, 10, 0, 8, 0);
-        LinearLayout rightCol = Theme.col(this);
-        TextView rv = Theme.text(this, right, 12.5f,
-                charging ? Theme.ACCENT_CHG : Theme.ACCENT_DIS, true);
-        rv.setGravity(Gravity.END);
-        rv.setSingleLine(true);
-        rightCol.addView(rv);
-        TextView rs = Theme.text(this, rightSub, 10.5f, Theme.FAINT, false);
-        rs.setGravity(Gravity.END);
-        rs.setSingleLine(true);
-        rightCol.addView(rs);
-        r.addView(rightCol);
-        return r;
-    }
-    void populateDetail(Battery b) {
-        if (detailHost == null) return;
-        detailHost.removeAllViews();
-        detailBadge.setText(b.pluggedIn() ? "Charging" : "Discharging");
-        kv(detailHost, "Remaining", remainingMahText(b));
-        if (b.pluggedIn()) {
-            kv(detailHost, "Charging", b.chargingLine());
-            String pd = Precise.pd();
-            String live = Precise.value("charger_live");
-            String pdPart = pd != null && (pd.startsWith("PD") || pd.startsWith("Charger")) ? pd
-                    : store.preciseGranted() ? "No PD contract reported"
-                    : !store.shizukuEnabled() ? "Shizuku off · Root not granted"
-                    : "Grant Shizuku/Root for PD PPS";
-            // Live charger V/A/W (never max) shown distinct from the
-            // PD protocol / Charger max contract value.
-            kv(detailHost, "Charger", live.isEmpty() ? pdPart
-                    : live + " live · " + pdPart);
-            kv(detailHost, "Battery", b.voltAmp() + " · " + b.power());
-            long e80 = sessions.etaMinutes(b, 80), e100 = sessions.etaMinutes(b, 100);
-            kv(detailHost, "ETA 80%", b.pct >= 80 ? "Reached" : e80 < 0 ? "--" : Battery.duration(e80));
-            kv(detailHost, "ETA 100%", b.pct >= 100 ? "Reached"
-                    : e100 < 0 ? "--" : Battery.duration(e100));
-            double speed = sessions.chargePctPerMin(b);
-            kv(detailHost, "Speed", b.pct >= 100 ? "0 %/min · Full"
-                    : Double.isNaN(speed) ? "measuring" : Battery.trim(speed, 2) + " %/min");
-            kv(detailHost, "Elapsed", Battery.duration(sessions.sessionMinutes()));
-            kv(detailHost, "Avg / Peak", Battery.trim(sessions.avgWatts(), 1) + " W / "
-                    + Battery.trim(sessions.peakWatts(true), 1) + " W");
-            kv(detailHost, "mAh added", "+" + Math.max(0, sessions.sessionMahDelta(b)) + " mAh");
-            kv(detailHost, "Bypass", b.bypass() ? "On" : "Off");
-            kv(detailHost, "Temperature", Battery.trim(b.tempC(), 1) + " °C");
-        } else {
-            kv(detailHost, "Battery", b.voltAmp() + " · " + b.power());
-            double drain = sessions.drainPerHour(b);
-            kv(detailHost, "Drain", Double.isNaN(drain) ? "measuring" : Battery.trim(drain, 1) + " %/h");
-            long e20 = sessions.etaMinutes(b, 20), e0 = sessions.etaMinutes(b, 0);
-            kv(detailHost, "ETA 20%", b.pct <= 20 ? "Already below" : e20 < 0 ? "--" : Battery.duration(e20));
-            kv(detailHost, "ETA empty", e0 < 0 ? "--" : Battery.duration(e0));
-            kv(detailHost, "Screen-on", Battery.duration(sessions.screenOnMinutes()));
-            kv(detailHost, "Avg / Peak", "-" + Battery.trim(sessions.avgWatts(), 1) + " W / -"
-                    + Battery.trim(sessions.peakWatts(false), 1) + " W");
-            kv(detailHost, "mAh used", Math.min(0, sessions.sessionMahDelta(b)) + " mAh");
-            kv(detailHost, "Elapsed", Battery.duration(sessions.sessionMinutes()));
-            kv(detailHost, "Temperature", Battery.trim(b.tempC(), 1) + " °C");
-        }
-    }
+    /** 2s foreground tick / Precise callback entry: HomeScreen
+     *  updates text in place, never rebuilds the page. */
     void updateHomeLive() {
-        if (cellView == null || !"home".equals(tab)) return;
-        Battery b = new Battery(this);
-        sessions.observeSession(b);
-        sessions.observeDaily(b);
-        sessions.seedTodayFromSession(b);
-        if (b.pluggedIn() != homePlugged) {
-            homePlugged = b.pluggedIn();
-            applyAccent(b.pluggedIn(), true);
-            return;
-        }
-        homePct.setText(b.pct + "%");
-        updateHomeValues(b, false);
+        if ("home".equals(tab) && subPage == null
+                && homeScreen != null)
+            homeScreen.refreshLive();
     }
-    void updateHomeValues(Battery b, boolean animateGraph) {
-        if (cellView == null) return;
-        cellView.setState(b.pct, b.pluggedIn(), false);
-        homeState.setText(b.pluggedIn() ? (b.pct >= 100 ? "Full" : "Charging") : "Discharging");
-        homeBuiltAt = System.currentTimeMillis();
-        long etaFull = sessions.etaMinutes(b, 100);
-        long etaEmpty = sessions.etaMinutes(b, 0);
-        homeEta.setText(b.pluggedIn()
-                ? (b.pct >= 100 ? "Fully charged" : b.bypass() ? "Bypass charging" : etaFull >= 0 ? "~ " + Battery.duration(etaFull) + " to full" : "measuring")
-                : (etaEmpty >= 0 ? "~ " + Battery.duration(etaEmpty) + " left" : "measuring"));
-        double amps = b.amps();
-        heroVolts.setText(Battery.trim(b.volts(), 2) + " V");
-        heroTemp.setText(Battery.trim(b.tempC(), 1) + " °C");
-        heroTempWord.setText(b.tempC() >= 42 ? "Warm" : b.tempC() >= 36 ? "Mild" : "Cool");
-        heroTempWord.setTextColor(b.tempC() >= 42 ? Theme.ACCENT_CHG : Theme.ACCENT_DIS);
-        heroCurrent.setText(Double.isNaN(amps) ? "-- mA"
-                : (amps >= 0 ? "+" : "-") + String.format(Locale.US, "%,d", Math.round(Math.abs(amps) * 1000)) + " mA");
-        heroCurrentSub.setText(b.pluggedIn() ? "In · " + b.plugName() : "Out · On battery");
-        heroPower.setText(Double.isNaN(b.watts()) ? "-- W" : Battery.trim(b.watts(), 1) + " W");
-        String pd = Precise.pd();
-        heroPowerSub.setEllipsize(null);
-        heroPowerSub.setText(b.pluggedIn()
-                ? (pd != null && (pd.startsWith("PD") || pd.startsWith("Charger")) ? pd : "Battery-side")
-                : "Discharge");
-        if (modelSub != null) try {
-            String an = Precise.value("adapter_name"), aid = Precise.value("adapter_id");
-            String amax = Precise.value("adapter_max");
-            String who = !an.isEmpty() ? an : !aid.isEmpty() ? "Adapter " + aid : "";
-            modelSub.setText(homeSubtitle(store.designMah(), b.pluggedIn(),
-                    who, amax, store.rootEnabled(), store.rootGrantedHint()));
-        } catch (Throwable t) { DebugLog.error("homeSubtitle", t); }
-        if (chipModeView != null) chipModeView.setText(store.currentMode().name
-                + (store.autoMode() ? " · Auto" : " · Manual"));
-        homeLive.setText("● Live · " + new java.text.SimpleDateFormat("HH:mm", Locale.US)
-                .format(new java.util.Date()));
-
-        double[] t = sessions.today();
-        String curMa = Double.isNaN(amps) ? "-- mA"
-                : String.format(Locale.US, "%,d", Math.round(Math.abs(amps) * 1000)) + " mA";
-        cardChgVal.setText(b.pluggedIn() ? "+" + curMa : "0 mA");
-        cardChgSub.setText(b.pluggedIn() ? Battery.trim(b.volts(), 2) + " V · " + b.power()
-                : "Not charging");
-        cardChgFoot.setText("In " + String.format(Locale.US, "%,d", Math.round(t[0]))
-                + " mAh · " + Battery.trim(t[1], 1) + " Wh ↑");
-        cardDisVal.setText(!b.pluggedIn() ? "-" + curMa : "0 mA");
-        cardDisSub.setText(!b.pluggedIn() ? Battery.trim(b.volts(), 2) + " V · " + b.power()
-                : "On charger");
-        cardDisFoot.setText("Out " + String.format(Locale.US, "%,d", Math.round(t[2]))
-                + " mAh · " + Battery.trim(t[3], 1) + " Wh ↓");
-
-        populateDetail(b);
-
-        if (todayTotalIn == null || todayTotalOut == null || todayNet == null
-                || todayAvg == null || todayAvgDis == null) return;
-        for (int i = 0; i < t.length; i++) t[i] = Sessions.finite(t[i]);
-        todayTotalIn.setText(fmtMah(t[0]) + " mAh\n"
-                + String.format(Locale.US, "%.1f Wh", t[1]));
-        todayTotalOut.setText(fmtMah(t[2]) + " mAh\n"
-                + String.format(Locale.US, "%.1f Wh", t[3]));
-        double netMah = t[0] - t[2], netWh = t[1] - t[3];
-        todayNet.setText((netMah >= 0 ? "+" : "-") + fmtMah(Math.abs(netMah))
-                + " mAh\n" + String.format(Locale.US, "%s%.1f Wh",
-                netWh >= 0 ? "+" : "-", Math.abs(netWh)));
-        double[] st = sessions.todayStats();
-        todayAvg.setText(String.format(Locale.US,
-                "%,d mA \u00b7 %.1f W \u00b7 %.1f Wh\nPeak %,.0f mA \u00b7 %.1f W",
-                Math.round(st[0]), st[2], t[1], st[1], st[3]));
-        todayAvgDis.setText(String.format(Locale.US,
-                "%,d mA \u00b7 %.1f W \u00b7 %.1f Wh\nPeak %,.0f mA \u00b7 %.1f W",
-                Math.round(st[4]), st[6], t[3], st[5], st[7]));
-
-        int hp = sessions.healthPct();
-        int actual = sessions.actualMah();
-        healthRing.setPct(hp);
-        healthValue.setText(hp < 0 ? "—" : hp + "%");
-        healthHeadPct.setText(hp < 0 ? "Measuring" : "🍃 " + hp + "%");
-        healthActual.setText(actual < 0 ? "Measuring / " + store.designMah() + " mAh"
-                : String.format(Locale.US, "%,d mAh", actual) + " / " + store.designMah());
-        healthWear.setText(hp < 0 ? "--" : Math.max(0, 100 - hp) + "% loss");
-        cyclesValue.setText(b.cycles >= 0 ? String.valueOf(b.cycles) : "--");
+    /** Home open: overlay pill/switch + setup card in place
+     *  instead of rebuilding the page. True when handled. */
+    boolean refreshHomeInPlace() {
+        if (!"home".equals(tab) || subPage != null
+                || homeScreen == null) return false;
+        homeScreen.refreshOverlayToggle();
+        homeScreen.refreshSetup();
+        return true;
     }
-
+    // ---- HomeScreen.Host ----
+    public Sessions sessions() { return sessions; }
+    public boolean foreground() { return foreground; }
+    public void openModes() { showTab("modes", true); }
+    public void openBroadcast() { showSubPage("broadcast", "home"); }
+    public void openCharger() {
+        chargerDeepRequested = false; // no data read before tap
+        showSubPage("charger");
+    }
+    public void onPlugFlip(boolean plugged) {
+        applyAccent(plugged, true);
+    }
     FrameLayout iconBadge(String kind) {
         FrameLayout box = new FrameLayout(this);
         box.setBackground(Theme.panel(this, Theme.PANEL2, 999, 0));

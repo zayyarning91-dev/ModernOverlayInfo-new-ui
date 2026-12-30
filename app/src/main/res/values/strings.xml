@@ -374,4 +374,140 @@
     <string name="overlay_channel_green">Green</string>
     <string name="overlay_channel_blue">Blue</string>
     <string name="overlay_no_lyric">No lyric</string>
+
+    <!-- Home screen (New UI redesign, Phase 1 section 1 + owner
+         decisions D1 location row stays, D2 overlay pill top-left,
+         D4 finish-setup card). Wording kept from the pre-redesign
+         Home where it existed; dynamic battery/session values and
+         the pure homeSubtitle text stay in HomeScreen. -->
+    <string name="home_title">ModernOverlayInfo New UI</string>
+    <string name="home_on">ON</string>
+    <string name="home_off">OFF</string>
+    <string name="home_overlay_pill_desc_on">Overlay on, tap to turn off</string>
+    <string name="home_overlay_pill_desc_off">Overlay off, tap to turn on</string>
+    <string name="home_subtitle" formatted="false">%1$s · %2$s</string>
+    <string name="home_location_desc" formatted="false">%1$s, open Broadcast Feed</string>
+    <string name="home_location_grant_desc" formatted="false">%1$s, tap to grant location</string>
+    <string name="home_location_set">📍 Location set</string>
+    <string name="home_locating">📍 Locating…</string>
+    <string name="home_location_not_set">📍 Location not set · tap to grant</string>
+
+    <!-- Finish setup (D4): only while a required permission for a
+         feature that is on is missing; disappears when complete.
+         Root/Shizuku are optional and never listed. -->
+    <string name="home_setup_title" formatted="false">Finish setup (%1$d)</string>
+    <string name="home_setup_sub">Needed for features that are on. Tap a row to grant.</string>
+    <string name="home_setup_row_desc" formatted="false">%1$s. %2$s Tap to grant.</string>
+    <string name="home_setup_overlay">Overlay permission</string>
+    <string name="home_setup_overlay_sub">Display over other apps, so the overlay can show</string>
+    <string name="home_setup_notifications">Notifications</string>
+    <string name="home_setup_notifications_sub">Charging notification or alert notifications are on</string>
+    <string name="home_setup_usage">Usage access</string>
+    <string name="home_setup_usage_sub">Auto mode needs it to detect game and app modes</string>
+    <string name="home_setup_battery">Battery unrestricted</string>
+    <string name="home_setup_battery_sub">So Android does not stop the overlay in the background</string>
+    <string name="home_setup_notif_access">Notification access</string>
+    <string name="home_setup_notif_access_sub">Lyrics are on</string>
+    <string name="home_setup_location">Location</string>
+    <string name="home_setup_location_sub">Broadcast Feed weather is on</string>
+    <string name="home_setup_calendar">Calendar</string>
+    <string name="home_setup_calendar_sub">Broadcast Feed calendar is on</string>
+
+    <!-- Hero: large %, state, one key line (watts, then ETA). -->
+    <string name="home_battery">Battery</string>
+    <string name="home_charging">Charging</string>
+    <string name="home_discharging">Discharging</string>
+    <string name="home_full">Full</string>
+    <string name="home_fully_charged">Fully charged</string>
+    <string name="home_bypass_charging">Bypass charging</string>
+    <string name="home_measuring">measuring</string>
+    <string name="home_pct_unknown">—</string>
+    <string name="home_key_full" formatted="false">Full %1$s</string>
+    <string name="home_key_left" formatted="false">~ %1$s left</string>
+    <string name="home_dot_join" formatted="false">%1$s · %2$s</string>
+
+    <!-- Overlay row card -->
+    <string name="home_overlay_row_on" formatted="false">Overlay ON · %1$s mode</string>
+    <string name="home_overlay_row_off" formatted="false">Overlay OFF · %1$s mode</string>
+    <string name="home_overlay_row_sub_auto">Auto · Floating info, updates in real time</string>
+    <string name="home_overlay_row_sub_manual">Manual · Floating info, updates in real time</string>
+    <string name="home_overlay_row_desc" formatted="false">%1$s. %2$s. Open Modes.</string>
+    <string name="home_overlay_switch">Overlay</string>
+
+    <!-- Now -->
+    <string name="home_now">Now</string>
+    <string name="home_voltage_current">Voltage-Current</string>
+    <string name="home_power">Power</string>
+    <string name="home_temperature">Temperature</string>
+    <string name="home_charger">Charger</string>
+    <string name="home_remaining">Remaining</string>
+    <string name="home_not_reported">Not reported</string>
+    <string name="home_not_plugged">Not plugged in</string>
+    <string name="home_battery_side">Battery-side</string>
+    <string name="home_discharge">Discharge</string>
+    <string name="home_in_plug" formatted="false">In · %1$s</string>
+    <string name="home_out_battery">Out · On battery</string>
+    <string name="home_current_ma" formatted="false">%1$s mA</string>
+    <string name="home_temp_cool">Cool</string>
+    <string name="home_temp_mild">Mild</string>
+    <string name="home_temp_warm">Warm</string>
+    <string name="home_charger_live" formatted="false">%1$s live · %2$s</string>
+    <string name="home_no_pd_contract">No PD contract reported</string>
+    <string name="home_grant_pd">Grant Shizuku/Root for PD PPS</string>
+    <string name="home_remaining_value" formatted="false">%1$s mAh of %2$s mAh</string>
+
+    <!-- Today: text rows only, no graph (owner rule). -->
+    <string name="home_today">Today</string>
+    <string name="home_charged">Charged</string>
+    <string name="home_used">Used</string>
+    <string name="home_net">Net</string>
+    <string name="home_avg_charge">Avg charge</string>
+    <string name="home_avg_discharge">Avg discharge</string>
+    <string name="home_peak_charge">Peak charge</string>
+    <string name="home_peak_discharge">Peak discharge</string>
+
+    <!-- Health: health % shown once. -->
+    <string name="home_health">Health</string>
+    <string name="home_actual_design">Actual / Design</string>
+    <string name="home_wear">Wear</string>
+    <string name="home_cycles">Cycles</string>
+    <string name="home_health_measuring">Measuring</string>
+    <string name="home_wear_loss" formatted="false">%1$d%% loss</string>
+    <string name="home_actual_design_value" formatted="false">%1$s / %2$s mAh</string>
+    <string name="home_actual_measuring" formatted="false">Measuring / %1$s mAh</string>
+
+    <!-- Sessions: current first (live), history expands in place. -->
+    <string name="home_sessions">Sessions</string>
+    <string name="home_current_session">Current session</string>
+    <string name="home_session_sub" formatted="false">%1$s · Started %2$s · %3$s</string>
+    <string name="home_session_delta" formatted="false">%1$s mAh</string>
+    <string name="home_session_avg" formatted="false">%1$s W avg</string>
+    <string name="home_live" formatted="false">● Live · %1$s</string>
+    <string name="home_history">History</string>
+    <plurals name="home_session_count">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <string name="home_no_sessions">No sessions yet</string>
+    <string name="home_history_empty">Completed sessions will appear here</string>
+    <string name="home_history_desc" formatted="false">History, %1$s, %2$s</string>
+    <string name="home_eta_80" formatted="false">ETA 80%% %1$s</string>
+    <string name="home_eta_100" formatted="false">ETA 100%% %1$s</string>
+    <string name="home_eta_20" formatted="false">ETA 20%% %1$s</string>
+    <string name="home_eta_empty" formatted="false">ETA empty %1$s</string>
+    <string name="home_reached">Reached</string>
+    <string name="home_already_below">Already below</string>
+    <string name="home_speed" formatted="false">Speed %1$s %%/min</string>
+    <string name="home_speed_measuring">Speed measuring</string>
+    <string name="home_drain_measuring">Drain measuring</string>
+    <string name="home_speed_full">Speed 0 %/min · Full</string>
+    <string name="home_drain" formatted="false">Drain %1$s %%/h</string>
+    <string name="home_screen_on" formatted="false">Screen-on %1$s</string>
+    <string name="home_bypass_row" formatted="false">Bypass %1$s</string>
+    <string name="home_elapsed" formatted="false">Elapsed %1$s</string>
+    <string name="home_avg_peak" formatted="false">Avg %1$s W · Peak %2$s W</string>
+
+    <!-- Charger Data Check entry: no data on the row (owner rule). -->
+    <string name="home_charger_check">Charger Data Check</string>
+    <string name="home_charger_check_sub">Verify cable &amp; adapter details</string>
 </resources>

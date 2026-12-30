@@ -464,6 +464,11 @@ final class Theme {
         }
         void stopAnimations(){ if(waveAnim!=null)waveAnim.cancel(); if(levelAnim!=null)levelAnim.cancel(); }
         private void startWave(){ if(!isAttachedToWindow()||getVisibility()!=VISIBLE||getWindowVisibility()!=VISIBLE)return;
+            // Honour system animation scale: scale 0 = no wave
+            // (an infinite animator at 0 duration would spin).
+            try{ if(android.provider.Settings.Global.getFloat(getContext().getContentResolver(),
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)<=0f)return;
+            }catch(Throwable ignored){}
             if(waveAnim!=null&&waveAnim.isRunning())return;
             waveAnim=ValueAnimator.ofFloat(0f,(float)(Math.PI*2)); waveAnim.setDuration(4000);
             waveAnim.setRepeatCount(ValueAnimator.INFINITE);

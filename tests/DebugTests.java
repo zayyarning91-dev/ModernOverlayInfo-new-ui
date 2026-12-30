@@ -730,23 +730,29 @@ public class DebugTests {
             &&Precise.parseProtocols("PPS 5-11V 5A","3.0").contains("revision 3.0"));
         eq("protocols not reported empty",Precise.parseProtocols("nothing here",""),"");
         ok("pdo watts",Precise.parsePdos("9V 5A").contains("45W"));
-        eq("subtitle unplugged root on",MainActivity.homeSubtitle(6000,false,"","",true,true),
+        eq("subtitle unplugged root on",HomeScreen.homeSubtitle(6000,false,"","",true,true),
             "6000 mAh \u00b7 Root mode ON");
-        eq("subtitle unplugged root off",MainActivity.homeSubtitle(6000,false,"","",false,false),
+        eq("subtitle unplugged root off",HomeScreen.homeSubtitle(6000,false,"","",false,false),
             "6000 mAh \u00b7 Root mode OFF");
-        ok("subtitle plugged charger max root",MainActivity.homeSubtitle(
+        ok("subtitle plugged charger max root",HomeScreen.homeSubtitle(
             6000,true,"Adapter 2A70:1234","45W (9V 5A)",true,false)
-            .contains("Max available 45W")&&MainActivity.homeSubtitle(
+            .contains("Max available 45W")&&HomeScreen.homeSubtitle(
             6000,true,"Adapter 2A70:1234","45W (9V 5A)",true,false)
             .contains("Root mode ON"));
-        ok("subtitle no usb-c",!MainActivity.homeSubtitle(6000,false,"","",true,true).contains("USB-C"));
+        ok("subtitle no usb-c",!HomeScreen.homeSubtitle(6000,false,"","",true,true).contains("USB-C"));
         try {
             String main=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String theme=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Theme.java")),"UTF-8");
-            ok("today text rows no graph",main.contains("Charged today")
-                &&main.contains("Avg discharge")&&!main.contains("TodayGraph")
+            String homeT=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/HomeScreen.java")),"UTF-8");
+            String stringsT=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/res/values/strings.xml")),"UTF-8");
+            ok("today text rows no graph",homeT.contains("R.string.home_charged")
+                &&homeT.contains("R.string.home_avg_discharge")
+                &&stringsT.contains(">Charged<")&&stringsT.contains(">Avg discharge<")
+                &&!homeT.contains("TodayGraph")&&!main.contains("TodayGraph")
                 &&!theme.contains("TodayGraphView")&&!main.contains("All \u00b7 24h"));
             ok("black status bar flags",main.contains("setStatusBarColor(Color.BLACK)")
                 &&main.contains("setDecorFitsSystemWindows(true)")
@@ -822,8 +828,8 @@ public class DebugTests {
         double frac=0; for(int i=0;i<30;i++)
             frac+=Sessions.splitInterval(-0.25,-0.25,2000)[1];
         ok("fractional discharge 60s accumulates",frac>4.0&&frac<4.4);
-        eq("fmtMah fractional",MainActivity.fmtMah(frac),"4.2");
-        eq("fmtMah integer large",MainActivity.fmtMah(1284.4),"1,284");
+        eq("fmtMah fractional",HomeScreen.fmtMah(frac),"4.2");
+        eq("fmtMah integer large",HomeScreen.fmtMah(1284.4),"1,284");
         ok("changelog new app latest",Changelog.hasVersion("1.0.0-beta")
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
@@ -2721,10 +2727,18 @@ public class DebugTests {
             int abo6=set6.indexOf("buildAbout(page);");
             ok("settings grouped order",acc>=0&&gen6>acc&&al6>gen6
                 &&qs6>al6&&lyr6>qs6&&bc6>lyr6&&dat6>bc6&&abo6>dat6);
-            ok("home overlay banner",main6.contains("Overlay permission needed")
-                &&main6.contains("Grant overlay permission"));
+            String home6=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get(
+                "app/src/main/java/com/modern/overlayinfo/newui/HomeScreen.java")),"UTF-8");
+            String strings6=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get(
+                "app/src/main/res/values/strings.xml")),"UTF-8");
+            ok("home finish setup card",home6.contains("home_setup_title")
+                &&home6.contains("SETUP_OVERLAY")
+                &&strings6.contains("Finish setup")
+                &&strings6.contains("Overlay permission"));
             ok("tab transition 200ms",main6.contains("setDuration(200)"));
-            ok("dark amber banner",main6.contains("Theme.WARN_BG"));
+            ok("dark amber banner",home6.contains("Theme.WARN_BG"));
             ok("haptic clock tick",main6.contains("UiFactory.tick")
                 ||new String(java.nio.file.Files.readAllBytes(
                     java.nio.file.Paths.get(
@@ -2853,10 +2867,14 @@ public class DebugTests {
                     &&main193.contains("OverlayTileService.requestUpdate(this)"));
                 String modes193=new String(java.nio.file.Files.readAllBytes(
                     java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/ModesScreen.java")),"UTF-8");
+                String home193=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/HomeScreen.java")),"UTF-8");
                 ok("qs toggle refreshes open home/modes switch",
                     main193.contains("Store.OVERLAY_KEY.equals(key)")
                     &&main193.contains("refreshOverlayToggles")
-                    &&main193.contains("homeOverlayToggle = ovToggle")
+                    &&main193.contains("homeScreen.refreshOverlayToggle()")
+                    &&home193.contains("overlaySwitch = Theme.toggle")
+                    &&home193.contains("void refreshOverlayToggle()")
                     // Modes switch moved to ModesScreen; host
                     // delegates the QS/prefs refresh to it.
                     &&main193.contains("modesScreen.refreshOverlayToggle()")
@@ -3532,8 +3550,11 @@ public class DebugTests {
                     &&strBc.contains("Broadcast Feed")
                     &&main.contains("SHOW IN MODES")
                     &&main.contains("Add keyword"));
-                ok("bc home location",main.contains("homeLocationText")
-                    &&main.contains("updateLocation"));
+                String homeBc=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/HomeScreen.java")),"UTF-8");
+                ok("bc home location",homeBc.contains("homeLocationText")
+                    &&main.contains("updateLocation")
+                    &&main.contains("homeScreen.refreshLocation()"));
                 ok("bc cache keys distinct from toggles",
                     Broadcast.CONDITIONS_CACHE.equals("bc_conditions_cache")
                     &&Broadcast.NEWS_CACHE.equals("bc_news_cache")
@@ -4299,6 +4320,117 @@ public class DebugTests {
                     &&st.contains("overlay_sheet_show_when"));
             } catch (Exception e) {
                 ok("overlay redesign source readable "+e,false);
+            }
+        }
+        // ---- Home redesign (hero/Now/Today/Health/Sessions) ----
+        {
+            // Model name honest: known device code, else Build.MODEL.
+            eq("home model known",HomeScreen.modelName("NX779J"),
+                "REDMAGIC 10 Air");
+            eq("home model other",HomeScreen.modelName("Pixel 9"),"Pixel 9");
+            eq("home model empty",HomeScreen.modelName(""),"Android phone");
+            eq("home model null",HomeScreen.modelName(null),"Android phone");
+            // Finish-setup required set (D4): complete = empty card.
+            ok("setup complete empty",HomeScreen.missingSetup(
+                true,true,true,true,true,true,true,true,
+                true,true,true,true,true).isEmpty());
+            ok("setup overlay always required",HomeScreen.missingSetup(
+                false,false,true,false,true,true,
+                false,true,false,true,true,true,true)
+                .equals(java.util.Arrays.asList(HomeScreen.SETUP_OVERLAY)));
+            ok("setup notifications only when needed",
+                !HomeScreen.missingSetup(true,false,false,false,true,
+                    true,false,true,false,true,true,true,true)
+                    .contains(HomeScreen.SETUP_NOTIFICATIONS)
+                &&HomeScreen.missingSetup(true,true,false,false,true,
+                    true,false,true,false,true,true,true,true)
+                    .contains(HomeScreen.SETUP_NOTIFICATIONS));
+            ok("setup usage only auto",HomeScreen.missingSetup(
+                true,false,true,true,false,true,
+                false,true,false,true,true,true,true)
+                .contains(HomeScreen.SETUP_USAGE)
+                &&!HomeScreen.missingSetup(true,false,true,false,false,
+                    true,false,true,false,true,true,true,true)
+                    .contains(HomeScreen.SETUP_USAGE));
+            ok("setup lyrics/broadcast gated",HomeScreen.missingSetup(
+                true,false,true,false,true,true,
+                true,false,true,true,false,true,false)
+                .equals(java.util.Arrays.asList(
+                    HomeScreen.SETUP_NOTIF_ACCESS,
+                    HomeScreen.SETUP_LOCATION,
+                    HomeScreen.SETUP_CALENDAR))
+                &&HomeScreen.missingSetup(true,false,true,false,true,
+                    true,false,false,false,false,false,false,false)
+                    .isEmpty());
+            ok("setup broadcast section gated",!HomeScreen.missingSetup(
+                true,false,true,false,true,true,
+                false,true,true,false,false,false,false)
+                .contains(HomeScreen.SETUP_LOCATION));
+            try {
+                String hs=java.nio.file.Files.readString(java.nio.file.Path.of(
+                    "app/src/main/java/com/modern/overlayinfo/newui/HomeScreen.java"));
+                String mn=java.nio.file.Files.readString(java.nio.file.Path.of(
+                    "app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java"));
+                String st=java.nio.file.Files.readString(java.nio.file.Path.of(
+                    "app/src/main/res/values/strings.xml"));
+                // D2 pill top-left: built before the title texts.
+                ok("home pill top-left",
+                    hs.indexOf("pill = overlayPill();")
+                        <hs.indexOf("R.string.home_title")
+                    &&hs.contains("home_overlay_pill_desc_on"));
+                // No invented bell, no static USB-C charger text.
+                ok("home no static usb-c",!hs.contains("\"USB-C")
+                    &&!st.contains("USB-C \u00b7 Wired"));
+                // Hero one key line; Now rows; no traffic/preview.
+                ok("home hero now sections",
+                    hs.contains("heroKeyLine")&&hs.contains("R.string.home_now")
+                    &&hs.contains("R.string.home_voltage_current")
+                    &&hs.contains("R.string.home_charger")
+                    &&!hs.contains("Metrics"));
+                // Detail values folded, not dropped: session lines.
+                ok("home detail folded",
+                    hs.contains("home_eta_80")&&hs.contains("home_eta_20")
+                    &&hs.contains("home_speed")&&hs.contains("home_drain")
+                    &&hs.contains("home_screen_on")
+                    &&hs.contains("home_bypass_row")
+                    &&hs.contains("home_avg_peak")
+                    &&hs.contains("home_remaining"));
+                // In-place live: no Detail rebuild-per-tick.
+                ok("home live in place",
+                    !hs.contains("populateDetail")
+                    &&hs.contains("void refreshLive()")
+                    &&hs.contains("void refreshAccent()")
+                    &&hs.contains("void refreshModeRow()")
+                    &&mn.contains("homeScreen.refreshModeRow()")
+                    &&!mn.contains("buildHeader"));
+                // Sessions history expands in place, empty state.
+                ok("home sessions expand",
+                    hs.contains("state.historyExpanded")
+                    &&hs.contains("home_history_empty")
+                    &&hs.contains("home_no_sessions")
+                    &&!hs.contains("\"See all"));
+                // Setup card only while missing, signature-gated.
+                ok("home setup signature",
+                    hs.contains("setupSignature")
+                    &&hs.contains("View.GONE")
+                    &&hs.contains("missingSetup("));
+                // Charger check row: entry only, no data on Home.
+                ok("home charger check row",
+                    hs.contains("R.string.home_charger_check")
+                    &&hs.contains("host.openCharger()")
+                    &&mn.contains("chargerDeepRequested = false"));
+                // Dispose clears refs/animators, no static views.
+                ok("home dispose",hs.contains("void dispose()")
+                    &&hs.contains("countAnim.cancel()")
+                    &&!hs.contains("static TextView")
+                    &&!hs.contains("static Theme."));
+                ok("home strings extracted",
+                    st.contains("home_setup_title")
+                    &&st.contains("home_overlay_row_on")
+                    &&st.contains("home_current_session")
+                    &&st.contains("home_charger_check"));
+            } catch (Exception e) {
+                ok("home redesign source readable "+e,false);
             }
         }
         System.out.println("RESULT pass="+pass+" fail="+fail);
