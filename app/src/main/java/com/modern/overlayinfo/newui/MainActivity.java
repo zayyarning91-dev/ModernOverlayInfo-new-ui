@@ -25,7 +25,8 @@ import rikka.shizuku.Shizuku;
  * Material You UI (exact approved concept). Home = battery only + top-left overlay button.
  * Labels = search/groups/drag-sort/switch + per-mode Adjust sheet. Modes. Settings.
  */
-public class MainActivity extends Activity {
+public class MainActivity extends Activity
+        implements SettingsScreen.Host {
     Store store; Sessions sessions; Metrics metrics;
     FrameLayout root; LinearLayout pageHost; LinearLayout navBar; LinearLayout shell;
     TextView chipModeView;
@@ -48,7 +49,6 @@ public class MainActivity extends Activity {
     boolean landscapeAdjust = false;
     String modeBeforeLandscapeAdjust = null;
     EditText labelColorHexView; TextView labelColorDynNote;
-    TextView shizukuStatusView, shizukuDiagView;
     String debugFilter = "All";
     String subPage; // null | debug/whatsnew/charger/lyrics (pushed)
     final Map<String, Integer> navScroll = new HashMap<>();
@@ -59,15 +59,11 @@ public class MainActivity extends Activity {
     ScrollView debugScrollView;
     final Map<String, TextView> debugChipViews = new HashMap<>();
     AlertDialog diagDialog; TextView diagBodyView, diagSummaryView, diagParsedView;
-    // Settings ACCESS Shizuku/Root switch refs (updated in place)
-    TextView settingsShizukuStatus, settingsRootStatus;
-    Theme.ToggleView settingsShizukuToggle, settingsRootToggle;
-    // Lyrics master row live refs: QS tile toggle must update the
-    // Settings switch too (v1.9.2 both-way sync). The QS shade
-    // does not pause this activity, so a prefs listener (not
-    // onResume alone) refreshes the row in place.
-    Theme.ToggleView lyricsMasterToggle; TextView lyricsMasterSub;
-    Theme.ToggleView broadcastMasterToggle; TextView broadcastMasterSub;
+    // Settings screen (extracted, New UI redesign): owns its view
+    // refs and live in-place updates; disposed when the page is
+    // released. Also supplies the Lyrics/Broadcast master rows on
+    // their sub-pages so QS-tile sync keeps working there.
+    SettingsScreen settingsScreen;
     OutlineTextView broadcastPreview;
     android.animation.ValueAnimator broadcastPreviewAnim;
     TextView homeLocationView;
@@ -104,20 +100,11 @@ public class MainActivity extends Activity {
             modesOverlayToggle.setChecked(on);
     }
     void refreshLyricsMasterRow() {
-        if (store == null || lyricsMasterToggle == null) return;
-        boolean on = Lyrics.masterOn(store);
-        lyricsMasterToggle.setChecked(on); // no notify: no loop
-        if (lyricsMasterSub != null) lyricsMasterSub.setText(on
-                ? "ON \u00b7 QS tile: Lyrics"
-                : "OFF \u00b7 no lyric battery/resource use");
+        if (settingsScreen != null) settingsScreen.refreshLyricsMaster();
     }
     void refreshBroadcastMasterRow() {
-        if (store == null || broadcastMasterToggle == null) return;
-        boolean on = Broadcast.masterOn(store);
-        broadcastMasterToggle.setChecked(on);
-        if (broadcastMasterSub != null) broadcastMasterSub.setText(on
-                ? "ON \u00B7 QS tile: Broadcast"
-                : "OFF \u00B7 no fetch or rotate work");
+        if (settingsScreen != null)
+            settingsScreen.refreshBroadcastMaster();
     }
     AlertDialog adjustDialog; boolean adjustOpen = false;
     boolean destroying = false;
@@ -315,6 +302,11 @@ public class MainActivity extends Activity {
         }
         ShizukuHelper.sync(store);
         Precise.autoCheckRoot(this, store); // once/process silent recheck
+        // Returning from system permission settings: statuses
+        // refresh in place, no page rebuild / scroll loss.
+        if (settingsScreen != null && "settings".equals(tab)
+                && subPage == null)
+            settingsScreen.refreshPermissionStatuses();
         if (root == null) { buildShell(); applyBlackStatusBar(); }
         else { applyBlackStatusBar(); root.requestApplyInsets(); }
         applyAccent(new Battery(this).pluggedIn(), false);
@@ -599,14 +591,11 @@ public class MainActivity extends Activity {
         previewText = null; previewLeftText = null; previewCenterText = null;
         xyText = null; labelListHost = null; chipModeView = null;
         labelValueViews.clear(); labelRowViews.clear(); labelSwitchViews.clear(); labelColorDots.clear();
-        shizukuStatusView = null; shizukuDiagView = null;
         debugLogView = debugCountView = debugFetchView = debugFetchCountView = debugCpuView = null;
         debugAddView = debugRemoveView = debugUpdateView = null;
         debugScrollView = null; debugChipViews.clear();
-        settingsShizukuStatus = null; settingsRootStatus = null;
-        settingsShizukuToggle = null; settingsRootToggle = null;
+        disposeSettingsScreen();
         homeOverlayToggle = null; modesOverlayToggle = null;
-        lyricsMasterToggle = null; lyricsMasterSub = null;
         cellView = null; healthRing = null;
         homePct = homeState = homeEta = homeLive = null;
         heroVolts = heroTemp = heroTempWord = heroCurrent = heroCurrentSub = heroPower = heroPowerSub = null;
@@ -619,7 +608,7 @@ public class MainActivity extends Activity {
     }
     /** Start/stop the service to match current settings (permission granted
      *  in Settings, import/reset/toggle changes, process kill recovery). */
-    void reconcileService() {
+    public void reconcileService() {
         Battery b = new Battery(this);
         if (store.overlayOn() && Settings.canDrawOverlays(this))
             OverlayService.start(this, false);
@@ -660,6 +649,9 @@ public class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code,
             String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
+        if (settingsScreen != null && "settings".equals(tab)
+                && subPage == null)
+            settingsScreen.refreshPermissionStatuses();
         if (code == 21 || code == 22) {
             Broadcast.updateLocation(this, store, () -> {
                 if (homeLocationView != null)
@@ -670,7 +662,7 @@ public class MainActivity extends Activity {
             else if ("home".equals(tab)) showTab("home", false);
         }
     }
-    void requestBroadcastPermissions() {
+    public void requestBroadcastPermissions() {
         java.util.List<String> need = new ArrayList<>();
         if (!Broadcast.hasLocationPermission(this))
             need.add(Manifest.permission.ACCESS_COARSE_LOCATION);
@@ -687,21 +679,21 @@ public class MainActivity extends Activity {
                 ? "\uD83D\uDCCD Locating\u2026"
                 : "\uD83D\uDCCD Location not set \u00B7 tap to grant";
     }
-    void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
-    boolean notificationsGranted() {
+    public void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    public boolean notificationsGranted() {
         return Build.VERSION.SDK_INT < 33
                 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                         == PackageManager.PERMISSION_GRANTED;
     }
     /** Explicit-action only (Phase 6). */
-    void requestNotifications() {
+    public void requestNotifications() {
         if (Build.VERSION.SDK_INT >= 33 && !notificationsGranted())
             requestPermissions(new String[]{
                     Manifest.permission.POST_NOTIFICATIONS}, 7);
     }
     /** Add QS tile via StatusBarManager (API 33+); older Android
      *  gets honest manual instructions, never a fake success. */
-    void requestAddBroadcastTile() {
+    public void requestAddBroadcastTile() {
         if (Build.VERSION.SDK_INT < 33) {
             toast("Add the Broadcast tile from Quick Settings edit (pencil)");
             return;
@@ -729,7 +721,7 @@ public class MainActivity extends Activity {
             toast("Could not request tile; add it from Quick Settings edit");
         }
     }
-    void requestAddQsTile(boolean lyricsTile) {
+    public void requestAddQsTile(boolean lyricsTile) {
         if (Build.VERSION.SDK_INT < 33) {
             toast("Add the " + (lyricsTile ? "Lyrics" : "Overlay")
                     + " tile from Quick Settings edit (pencil)");
@@ -897,7 +889,7 @@ public class MainActivity extends Activity {
         if (subPage != null) showSubPage(subPage); else showTab(tab, false);
     }
     /** Pushed page (Debug mode / What's new!): back arrow, no tab bar. */
-    void showSubPage(String name) {
+    public void showSubPage(String name) {
         captureNavScroll();
         boolean samePage = name.equals(subPage);
         subPage = NavState.sanitizeSubPage(name);
@@ -956,6 +948,7 @@ public class MainActivity extends Activity {
     }
     void showTab(String target, boolean animate) {
         captureNavScroll();
+        disposeSettingsScreen(); // rebuilt by buildSettings if needed
         subPage = null;
         target = NavState.sanitizeTab(target);
         if (navBar != null) navBar.setVisibility(View.VISIBLE);
@@ -969,7 +962,6 @@ public class MainActivity extends Activity {
         store.loadModes();
         previewText = null; previewLeftText = null; xyText = null; lastPreviewKey = null;
         labelValueViews.clear(); labelRowViews.clear(); labelSwitchViews.clear(); labelColorDots.clear();
-        shizukuStatusView = null; shizukuDiagView = null;
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         UiFactory.scrollable(scroll);
@@ -1190,7 +1182,7 @@ public class MainActivity extends Activity {
 
     /** Guarded settings navigation: a missing OEM settings
      *  activity must toast, never crash (Phase 5). */
-    void openSettingsIntent(Intent i, String failMsg) {
+    public void openSettingsIntent(Intent i, String failMsg) {
         try { startActivity(i); }
         catch (Exception e) {
             DebugLog.error("open settings", e);
@@ -1835,31 +1827,6 @@ public class MainActivity extends Activity {
         box.setLayoutParams(new LinearLayout.LayoutParams(Theme.dp(this, 32), Theme.dp(this, 32)));
         return box;
     }
-    LinearLayout.LayoutParams tileLp(boolean first) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        if (first) p.setMargins(0, 0, Theme.dp(this, 12), 0);
-        return p;
-    }
-    LinearLayout tile(String iconKind, String value, String label) {
-        LinearLayout c = Theme.row(this);
-        c.setBackground(Theme.panel(this, Theme.PANEL, 22, 0));
-        c.setPadding(Theme.dp(this, 12), Theme.dp(this, 12), Theme.dp(this, 10), Theme.dp(this, 12));
-        c.addView(iconBadge(iconKind));
-        LinearLayout texts = Theme.col(this);
-        Theme.margins(texts, this, 9, 0, 0, 0);
-        float sp = value.length() > 9 ? 13.5f : value.length() > 6 ? 15f : 16.5f;
-        TextView v = Theme.text(this, value, sp, Theme.TEXT, true);
-        v.setSingleLine(true);
-        if ("Shizuku".equals(label)) shizukuStatusView = v;
-        else if ("Precise reading test".equals(label)) shizukuDiagView = v;
-        texts.addView(v);
-        TextView l = Theme.text(this, label, 11, Theme.SUB, false);
-        l.setSingleLine(true);
-        texts.addView(l);
-        c.addView(texts, Theme.lpW(this, 1));
-        return c;
-    }
-
     // ================= MODES =================
     // Modes page = approved image: active-mode hero with that mode's adjust
     // options (font/opacity/outline/shadow/refresh/position), no label
@@ -2532,47 +2499,25 @@ public class MainActivity extends Activity {
         }
     }
     void updateSettingsShizukuLive() {
-        if (shizukuStatusView != null) {
-            String t = ShizukuHelper.statusText(this, store);
-            if (!t.equals(String.valueOf(shizukuStatusView.getText()))) shizukuStatusView.setText(t);
-        }
-        if (shizukuDiagView != null) {
-            String t = Precise.diagnostics(store);
-            if (!t.equals(String.valueOf(shizukuDiagView.getText()))) shizukuDiagView.setText(t);
-        }
+        if (settingsScreen != null) settingsScreen.refreshShizukuLive();
     }
     /** Shizuku state changed: refresh visible state without rebuilding. */
     void refreshShizukuUiInPlace() {
         if ("labels".equals(tab)) updateLabelsLive();
-        else if ("settings".equals(tab)) updateSettingsShizukuLive();
+        else if ("settings".equals(tab)) {
+            updateSettingsAccessLive();
+            updateSettingsShizukuLive();
+        }
         else if ("home".equals(tab)) updateHomeLive();
     }
-    /** Settings ACCESS switches: status subtitles + toggles in place. */
+    /** Settings access switches: status + toggles in place. */
     void updateSettingsAccessLive() {
-        if (settingsShizukuStatus != null) {
-            String t = "Precise reading \u00b7 "
-                    + ShizukuHelper.statusText(this, store);
-            if (!t.equals(String.valueOf(settingsShizukuStatus.getText())))
-                settingsShizukuStatus.setText(t);
-        }
-        if (settingsShizukuToggle != null
-                && settingsShizukuToggle.isChecked() != store.shizukuEnabled())
-            settingsShizukuToggle.setChecked(store.shizukuEnabled(), false);
-        if (settingsRootStatus != null) {
-            String t = RootHelper.usable(store)
-                    ? "Granted \u00b7 precise reading"
-                    : RootHelper.statusText(store) + " \u00b7 precise reading";
-            if (!t.equals(String.valueOf(settingsRootStatus.getText())))
-                settingsRootStatus.setText(t);
-        }
-        if (settingsRootToggle != null
-                && settingsRootToggle.isChecked() != store.rootEnabled())
-            settingsRootToggle.setChecked(store.rootEnabled(), false);
+        if (settingsScreen != null) settingsScreen.refreshAccessLive();
     }
     /** Master Shizuku switch (Settings ACCESS). OFF: no Shizuku calls, precise
      *  labels hide/dim (selections kept). ON: sync + grant flow if the
      *  binder is running but permission is not granted yet. */
-    void setShizukuMaster(boolean on) {
+    public void setShizukuMaster(boolean on) {
         store.setShizukuEnabled(on);
         Precise.setMasterEnabled(on);
         ShizukuHelper.sync(store);
@@ -2587,7 +2532,7 @@ public class MainActivity extends Activity {
     /** Root mode switch (Settings ACCESS). OFF: no root reads, precise
      *  falls back to Shizuku if ON; both OFF precise hidden/dimmed.
      *  ON with no grant: one request (never auto-prompt repeatedly). */
-    void setRootMaster(boolean on) {
+    public void setRootMaster(boolean on) {
         store.setRootEnabled(on);
         Precise.setMasterEnabled(store.shizukuEnabled()); // drop cache if gated out
         updateSettingsAccessLive();
@@ -4259,185 +4204,48 @@ public class MainActivity extends Activity {
     }
 
     // ================= SETTINGS =================
-    String appVersionName() {
+    public String appVersionName() {
         // Changelog.CURRENT_VERSION is kept equal to build.sh
         // VERSION_NAME by test; no PackageManager IPC on main.
         return Changelog.CURRENT_VERSION;
     }
-    void buildSettings(LinearLayout page) {
-        // Settings header + version pill (approved image v1.6.3-beta).
-        LinearLayout titleRow = Theme.row(this);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(Theme.text(this, "Settings", 20, Theme.TEXT, true),
-                Theme.lpW(this, 1));
-        TextView verPill = Theme.text(this, "v" + appVersionName(),
-                11.5f, Theme.SUB, false);
-        verPill.setSingleLine(true);
-        verPill.setBackground(Theme.panel(this, Theme.PANEL2, 999, 0));
-        verPill.setPadding(Theme.dp(this, 10), Theme.dp(this, 4),
-                Theme.dp(this, 10), Theme.dp(this, 4));
-        titleRow.addView(verPill);
-        Theme.margins(titleRow, this, 0, 0, 0, 10);
-        page.addView(titleRow);
-
-        page.addView(sectionHead("ACCESS"));
-        LinearLayout access = card(page);
-        access.addView(accessSwitchRow(true));
-        access.addView(accessDivider());
-        access.addView(accessSwitchRow(false));
-        access.addView(accessDivider());
-        access.addView(accessRow("refresh", "Precise reading test",
-                Precise.diagnostics(store), v -> {
-                    if (!Precise.available(store)) {
-                        toast(!store.shizukuEnabled() && !store.rootEnabled()
-                                ? "Shizuku/Root are OFF"
-                                : "Grant Shizuku or Root first");
-                        return;
-                    }
-                    showShizukuDiagnostics();
-                }));
-        rootAccessCard(access);
-
-        // Phase 6 grouping: Access / Permissions / General /
-        // Lyrics (below General, owner v1.8.2) / Alerts / Data / About.
-        page.addView(sectionHead("PERMISSIONS"));
-        LinearLayout permissions = card(page);
-        permissions.addView(accessRow("tag", "Overlay permission",
-                Settings.canDrawOverlays(this)
-                        ? "Granted · Android may hide it over Settings"
-                        : "Tap to grant", v -> openSettingsIntent(
-                        new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:" + getPackageName())),
-                        "Could not open overlay permission")));
-        permissions.addView(accessRow("sliders", "Usage Access", hasUsageAccess() ? "Granted" : "Tap to grant", v ->
-                openSettingsIntent(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
-                        "Could not open usage access")));
-        permissions.addView(accessRow("battery", "Battery unrestricted",
-                isBatteryUnrestricted() ? "Granted" : "Tap to check", v -> {
-                    try {
-                        startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                Uri.parse("package:" + getPackageName())));
-                    } catch (Exception e) {
-                        openSettingsIntent(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-                                "Could not open battery settings");
-                    }
-                }));
-        permissions.addView(accessRow("bell", "Notifications",
-                notificationsGranted() ? "Granted" : "Tap to grant",
-                v -> requestNotifications()));
-
-        page.addView(sectionHead("GENERAL"));
-        LinearLayout general = card(page);
-        general.addView(switchRow("grid", "QS tile", "Quick settings tile enabled", "qs_tile", true, null));
-        general.addView(accessRow("grid", "Add Overlay QS tile",
-                Build.VERSION.SDK_INT >= 33 ? "Ask Android to add it"
-                        : "Add from Quick Settings edit",
-                v -> requestAddQsTile(false)));
-        general.addView(accessRow("music", "Add Lyrics QS tile",
-                Build.VERSION.SDK_INT >= 33 ? "Ask Android to add it"
-                        : "Add from Quick Settings edit",
-                v -> requestAddQsTile(true)));
-        general.addView(switchRow("power", "Start on boot", "Show overlay after restart", "start_boot", true, null));
-        general.addView(draggableSettingsRow());
-        general.addView(switchRow("bell", "Charging notification", "Persistent notification",
-                "charging_notification", true, () -> {
-                    if (store.getBool("charging_notification", true))
-                        requestNotifications(); // explicit enable only
-                    reconcileService(); OverlayService.refreshNow();
-                }));
-        general.addView(switchRow("refresh", "Combine up/down traffic",
-                "Network label: one total speed instead of ↓ / ↑",
-                "combine_traffic", false, () -> { OverlayService.refreshNow(); updatePreview(); }));
-        general.addView(switchRow("sliders", "Auto mode switching", "Landscape, charging, gaming",
-                "auto_mode", true, () -> {
-                    store.clearAutoOverride();
-                    if (store.autoMode()) OverlayService.autoCheckNow();
-                    else OverlayService.refreshNow();
-                }));
-        general.addView(timeFormatSettingsRow());
-        // No Overlay master ON/OFF row in Settings (owner v1.6.3):
-        // Home switch, Modes hero toggle and QS tile remain.
-
-        // Lyrics card directly below General (owner v1.8.2).
-        page.addView(sectionHead("LYRICS"));
-        LinearLayout lyricsCard = card(page);
-        lyricsCard.addView(lyricsMasterRow());
-        lyricsCard.addView(accessRow("music", "Lyrics Providers",
-                Lyrics.hasNotificationAccess(this)
-                        ? "Priority, keys, cache" : "Needs notification access",
-                v -> showSubPage("lyrics")));
-
-        page.addView(sectionHead("BROADCAST FEED"));
-        LinearLayout broadcastCard = card(page);
-        broadcastCard.addView(broadcastMasterRow());
-        broadcastCard.addView(accessRow("bell", "Broadcast Feed",
-                Broadcast.masterOn(store)
-                        ? "Banner, holidays, conditions, news, calendar"
-                        : "OFF \u00B7 tap to set up",
-                v -> showSubPage("broadcast")));
-
-        // No Traffic Animation section (removed v1.5.3-beta): animation
-        // lives inside each label (Labels > label > Animation).
-        page.addView(sectionHead("ALERTS"));
-        buildAlertsSection(page);
-
-        page.addView(sectionHead("DATA"));
-        LinearLayout data = card(page);
-        LinearLayout dataRow = Theme.row(this);
-        TextView export = Theme.pillButton(this, "Export", false, v -> exportSettings());
-        TextView imp = Theme.pillButton(this, "Import", false, v -> importSettings());
-        dataRow.addView(export, actLp());
-        dataRow.addView(imp, actLpLast());
-        data.addView(dataRow);
-
-        // Monitor items fold into Data (Phase 6 grouping).
-        LinearLayout monitor = data;
+    // ---- SettingsScreen.Host ----
+    public Context context() { return this; }
+    public Store store() { return store; }
+    public void showPreciseDiagnostics() { showShizukuDiagnostics(); }
+    public void onPreviewInvalidated() {
+        lastPreviewKey = null;
+        updatePreview();
+    }
+    public void resetAllSettings() {
+        store.resetAll(); editModeId = "normal"; labelSearch = "";
+        DebugLog.setEnabled(this, true);
+        Precise.setMasterEnabled(store.shizukuEnabled());
+        reconcileService(); // overlay default OFF: labels+tile sync
+        showTab("home", false);
+    }
+    public String memoryBreakdown() {
         android.os.Debug.MemoryInfo mi = new android.os.Debug.MemoryInfo();
         android.os.Debug.getMemoryInfo(mi);
-        kv(monitor, "App memory (PSS)", memoryBreakdownText(mi.getTotalPss(), mi.nativePss, mi.dalvikPss, mi.otherPss));
-        monitor.addView(switchRow("image", "Burn-in protection", "Periodic 1-pixel shift",
-                "burn_in", false, null));
-        monitor.addView(accessRow("battery", "Design capacity", store.designMah() + " mAh", v -> {
-            EditText input = new EditText(this);
-            input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-            input.setText(String.valueOf(store.designMah()));
-            new AlertDialog.Builder(this).setTitle("Design capacity (mAh)").setView(input)
-                    .setPositiveButton("Save", (d, w) -> {
-                        try {
-                            int v2 = Integer.parseInt(input.getText().toString().trim());
-                            if (v2 >= 100) store.putInt("design_mah", v2);
-                        } catch (Exception ignored) {}
-                        showTab(tab, false);
-                    }).setNegativeButton("Cancel", null).show();
-        }));
-        monitor.addView(accessRow("game", "Game apps", "For Gaming detection", v -> {
-            EditText input = new EditText(this);
-            input.setHint("Package names, comma separated");
-            input.setText(store.getStr("game_packages", ""));
-            new AlertDialog.Builder(this).setTitle("Game apps").setView(input)
-                    .setPositiveButton("Save", (d, w) -> {
-                        store.putStr("game_packages", input.getText().toString().trim());
-                        showTab(tab, false);
-                    }).setNegativeButton("Cancel", null).show();
-        }));
-        data.addView(accessRow("tag", "Debug mode",
-                "Logs, filters and export", v -> showSubPage("debug")));
-        page.addView(sectionHead("ABOUT"));
-        LinearLayout about = card(page);
-        about.addView(accessRow("gear", "App version",
-                "v" + appVersionName(), v -> showSubPage("whatsnew")));
-        TextView reset = Theme.smallButton(this, "Reset all settings", v ->
-                new AlertDialog.Builder(this).setTitle("Reset all settings?")
-                        .setMessage("Modes, labels, positions and preferences return to defaults.")
-                        .setPositiveButton("Reset", (d, w) -> {
-                            store.resetAll(); editModeId = "normal"; labelSearch = "";
-                            DebugLog.setEnabled(this, true);
-                            Precise.setMasterEnabled(store.shizukuEnabled());
-                            reconcileService(); // overlay default OFF: labels+tile sync
-                            showTab("home", false);
-                        }).setNegativeButton("Cancel", null).show());
-        Theme.margins(reset, this, 0, 6, 0, 0);
-        page.addView(reset);
+        return memoryBreakdownText(mi.getTotalPss(), mi.nativePss,
+                mi.dalvikPss, mi.otherPss);
+    }
+    SettingsScreen settingsScreenOrCreate() {
+        if (settingsScreen == null) settingsScreen = new SettingsScreen(this);
+        return settingsScreen;
+    }
+    void disposeSettingsScreen() {
+        if (settingsScreen != null) {
+            settingsScreen.dispose();
+            settingsScreen = null;
+        }
+    }
+    void buildSettings(LinearLayout page) {
+        // Settings UI lives in SettingsScreen (New UI redesign);
+        // this Activity is host/navigation only.
+        disposeSettingsScreen();
+        settingsScreen = new SettingsScreen(this);
+        settingsScreen.build(page);
     }
 
     /** Debug mode PAGE (approved image, v1.6.6-beta): pushed page, back
@@ -4456,36 +4264,7 @@ public class MainActivity extends Activity {
     String lyricsManualMsg = "";
 
     View broadcastMasterRow() {
-        LinearLayout r = Theme.row(this);
-        r.setPadding(0, Theme.dp(this, 5), 0, Theme.dp(this, 5));
-        r.addView(iconBadge("bell"));
-        LinearLayout texts = Theme.col(this);
-        Theme.margins(texts, this, 10, 0, 8, 0);
-        texts.addView(Theme.text(this, "Banner", 13.5f, Theme.TEXT, false));
-        final TextView sub = Theme.text(this, Broadcast.masterOn(store)
-                ? "ON \u00B7 QS tile: Broadcast"
-                : "OFF \u00B7 no fetch or rotate work",
-                12, Theme.FAINT, false);
-        texts.addView(sub);
-        r.addView(texts, Theme.lpW(this, 1));
-        Theme.ToggleView sw = Theme.toggle(this, Broadcast.masterOn(store));
-        broadcastMasterToggle = sw; broadcastMasterSub = sub;
-        sw.setContentDescription("Broadcast banner");
-        sw.setOnCheckedChangeListener((v, on) -> {
-            Broadcast.setMasterOn(this, store, on);
-            sub.setText(on ? "ON \u00B7 QS tile: Broadcast"
-                    : "OFF \u00B7 no fetch or rotate work");
-            if (on) {
-                requestBroadcastPermissions();
-                reconcileService();
-            }
-            OverlayService.broadcastChanged();
-        });
-        r.addView(sw);
-        r.setOnClickListener(v -> sw.toggle());
-        UiFactory.clickable(r, "Broadcast banner");
-        r.setForeground(UiFactory.rippleFg(this, 14));
-        return r;
+        return settingsScreenOrCreate().broadcastMasterRow();
     }
     View broadcastSwitch(String icon, String label, String sub,
                          String key, boolean def) {
@@ -5765,70 +5544,9 @@ public class MainActivity extends Activity {
         UiFactory.attachHoldRepeat(btn, step);
     }
     /** Lyrics master switch row (Settings + Lyrics Providers,
-     *  synced with the Lyrics QS tile). */
+     *  synced with the Lyrics QS tile; built by SettingsScreen). */
     View lyricsMasterRow() {
-        LinearLayout r = Theme.row(this);
-        r.setPadding(0, Theme.dp(this, 5), 0, Theme.dp(this, 5));
-        r.addView(iconBadge("music"));
-        LinearLayout texts = Theme.col(this);
-        Theme.margins(texts, this, 10, 0, 8, 0);
-        texts.addView(Theme.text(this, "Lyrics service", 13.5f,
-                Theme.TEXT, false));
-        final TextView sub = Theme.text(this, Lyrics.masterOn(store)
-                ? "ON · QS tile: Lyrics"
-                : "OFF · no lyric battery/resource use",
-                12, Theme.FAINT, false);
-        texts.addView(sub);
-        r.addView(texts, Theme.lpW(this, 1));
-        Theme.ToggleView sw = Theme.toggle(this, Lyrics.masterOn(store));
-        lyricsMasterToggle = sw; lyricsMasterSub = sub;
-        sw.setContentDescription("Lyrics service");
-        sw.setOnCheckedChangeListener((v, on) -> {
-            Lyrics.setMasterOn(this, store, on); // syncs QS tile
-            sub.setText(on ? "ON · QS tile: Lyrics"
-                    : "OFF · no lyric battery/resource use");
-            if (on) reconcileService();
-            OverlayService.refreshNow();
-        });
-        r.addView(sw);
-        // Whole row toggles too (switch tap consumes its own click,
-        // so no double-toggle); state updates immediately above.
-        r.setOnClickListener(v -> sw.toggle());
-        UiFactory.clickable(r, "Lyrics service");
-        r.setForeground(UiFactory.rippleFg(this, 14));
-        return r;
-    }
-    /** Settings Time format 24-hour ON/OFF (v1.8.1): visible in
-     *  Settings, synced with the Time label sheet format select;
-     *  seconds and am/pm case subchoices are preserved. */
-    View timeFormatSettingsRow() {
-        LinearLayout r = Theme.row(this);
-        r.setPadding(0, Theme.dp(this, 5), 0, Theme.dp(this, 5));
-        r.addView(iconBadge("clock"));
-        LinearLayout texts = Theme.col(this);
-        Theme.margins(texts, this, 10, 0, 8, 0);
-        texts.addView(Theme.text(this, "Time format 24-hour", 13.5f,
-                Theme.TEXT, false));
-        final TextView sub = Theme.text(this, "", 12, Theme.FAINT, false);
-        Runnable refreshSub = () -> sub.setText(
-                (TimeFormat.is24Hour(store.timeFormat())
-                        ? "ON = 24-hour · now " : "OFF = 12-hour AM/PM · now ")
-                + TimeFormat.example(store.timeFormat()));
-        refreshSub.run();
-        texts.addView(sub);
-        r.addView(texts, Theme.lpW(this, 1));
-        Theme.ToggleView sw = Theme.toggle(this,
-                TimeFormat.is24Hour(store.timeFormat()));
-        sw.setContentDescription("Time format 24-hour");
-        sw.setOnCheckedChangeListener((v, on) -> {
-            store.set24Hour(on);
-            refreshSub.run();
-            lastPreviewKey = null;
-            updatePreview();
-            OverlayService.refreshNow();
-        });
-        r.addView(sw);
-        return r;
+        return settingsScreenOrCreate().lyricsMasterRow();
     }
     View lyricsStepperRow(String label, String key, int def, int min,
                           int max, int step, String unit) {
@@ -6142,93 +5860,6 @@ public class MainActivity extends Activity {
             });
     }
 
-    /** Alerts section redesign (approved image): "Alerts" + active-count
-     *  pill, two compact cards (Alert at 80% / Fully charged) each with
-     *  icon, ON/OFF + master switch and Notify/Sound/Vibrate/Flash
-     *  toggle chips, then the Alert sound card with play + chevron.
-     *  Alert logic/settings keys are unchanged. */
-    void buildAlertsSection(LinearLayout page) {
-        LinearLayout head = Theme.row(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Theme.text(this, "Charging alerts", 17, Theme.TEXT, true);
-        head.addView(title, Theme.lpW(this, 1));
-        final TextView activePill = Theme.text(this, "", 11.5f,
-                Theme.ACCENT_DIS, true);
-        activePill.setSingleLine(true);
-        activePill.setBackground(Theme.panel(this, Theme.PANEL2, 999, 0));
-        activePill.setPadding(Theme.dp(this, 10), Theme.dp(this, 5),
-                Theme.dp(this, 10), Theme.dp(this, 5));
-        head.addView(activePill);
-        Theme.margins(head, this, 4, 4, 0, 10);
-        page.addView(head);
-        final Runnable refreshPill = () -> {
-            int n = (store.getBool("alert80_on", true) ? 1 : 0)
-                    + (store.getBool("alert_full_on", true) ? 1 : 0);
-            activePill.setText("🔔 " + n + " active");
-        };
-        refreshPill.run();
-        // Alert master toggles feed shouldRunChargeOnly: reconcile so
-        // turning an alert ON starts charge-only while plugged, and
-        // turning the last one OFF stops it.
-        Runnable alertMasterChanged = () -> {
-            refreshPill.run();
-            reconcileService();
-            OverlayService.refreshNow();
-        };
-        page.addView(alertCard("battery", "80%", "Alert at 80%",
-                "Charge level", "alert80", alertMasterChanged));
-        page.addView(alertCard("bolt", null, "Fully charged",
-                "100% · no current drawn", "alert_full", alertMasterChanged));
-
-        // Alert sound card: music icon, name, play preview, chevron.
-        LinearLayout soundCard = Theme.row(this);
-        soundCard.setGravity(Gravity.CENTER_VERTICAL);
-        soundCard.setBackground(Theme.panel(this, Theme.PANEL, 20,
-                Theme.BORDER_SOFT));
-        soundCard.setPadding(Theme.dp(this, 13), Theme.dp(this, 11),
-                Theme.dp(this, 13), Theme.dp(this, 11));
-        LinearLayout.LayoutParams soundLp = Theme.full();
-        soundLp.setMargins(0, 0, 0, Theme.dp(this, 9));
-        FrameLayout musicBox = new FrameLayout(this);
-        musicBox.setBackground(Theme.panel(this, Theme.PANEL2, 14, 0));
-        Theme.IconView music = new Theme.IconView(this, "music", Theme.SUB);
-        FrameLayout.LayoutParams musicLp = new FrameLayout.LayoutParams(
-                Theme.dp(this, 22), Theme.dp(this, 22));
-        musicLp.gravity = Gravity.CENTER;
-        musicBox.addView(music, musicLp);
-        soundCard.addView(musicBox, new LinearLayout.LayoutParams(
-                Theme.dp(this, 44), Theme.dp(this, 44)));
-        LinearLayout soundTexts = Theme.col(this);
-        Theme.margins(soundTexts, this, 12, 0, 8, 0);
-        TextView soundTitle = Theme.text(this, "Alert sound", 15,
-                Theme.TEXT, true);
-        soundTitle.setSingleLine(true);
-        soundTexts.addView(soundTitle);
-        TextView soundName = Theme.text(this,
-                store.getStr("alert_sound_name", "Default"), 12,
-                Theme.FAINT, false);
-        soundName.setSingleLine(true);
-        Theme.margins(soundName, this, 0, 2, 0, 0);
-        soundTexts.addView(soundName);
-        soundCard.addView(soundTexts, Theme.lpW(this, 1));
-        TextView play = Theme.text(this, "▶", 15, Theme.ACCENT_DIS, true);
-        play.setGravity(Gravity.CENTER);
-        play.setBackground(Theme.panel(this, Theme.PANEL2, 12,
-                Theme.BORDER_SOFT));
-        play.setOnClickListener(v -> previewAlertSound());
-        UiFactory.clickable(play, "Preview alert sound");
-        play.setBackground(UiFactory.rippleBg(this, Theme.PANEL2, 12,
-                Theme.BORDER_SOFT));
-        soundCard.addView(play, new LinearLayout.LayoutParams(
-                Theme.dp(this, 48), Theme.dp(this, 48)));
-        TextView soundChev = Theme.text(this, "›", 20, Theme.FAINT, false);
-        Theme.margins(soundChev, this, 8, 0, 0, 0);
-        soundCard.addView(soundChev);
-        soundCard.setOnClickListener(v -> chooseAlertSound());
-        UiFactory.clickable(soundCard, "Alert sound");
-        soundCard.setForeground(UiFactory.rippleFg(this, 20));
-        page.addView(soundCard, soundLp);
-    }
     void stopPreviewRingtone() {
         if (previewRingtone != null) {
             try {
@@ -6237,7 +5868,7 @@ public class MainActivity extends Activity {
             previewRingtone = null;
         }
     }
-    void previewAlertSound() {
+    public void previewAlertSound() {
         try {
             String uri = store.getStr("alert_sound_uri", "");
             if ("silent".equals(uri)) { toast("Alert sound is silent"); return; }
@@ -6255,124 +5886,6 @@ public class MainActivity extends Activity {
             DebugLog.error("preview alert sound", e);
             toast("Could not play alert sound");
         }
-    }
-    View alertCard(String iconKind, String badge, String title, String sub,
-                   String prefix, Runnable onMasterChanged) {
-        LinearLayout card = Theme.col(this);
-        card.setBackground(Theme.panel(this, Theme.PANEL, 20,
-                Theme.BORDER_SOFT));
-        card.setPadding(Theme.dp(this, 13), Theme.dp(this, 12),
-                Theme.dp(this, 13), Theme.dp(this, 12));
-        LinearLayout.LayoutParams cardLp = Theme.full();
-        cardLp.setMargins(0, 0, 0, Theme.dp(this, 10));
-        card.setLayoutParams(cardLp);
-
-        LinearLayout head = Theme.row(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout iconBox = new FrameLayout(this);
-        boolean peach = "alert_full".equals(prefix);
-        iconBox.setBackground(Theme.panel(this,
-                peach ? Color.rgb(74, 48, 44) : Color.rgb(30, 64, 58),
-                999, 0));
-        Theme.IconView icon = new Theme.IconView(this, iconKind,
-                peach ? Theme.ACCENT_CHG : Theme.ACCENT_DIS);
-        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(
-                Theme.dp(this, 22), Theme.dp(this, 22));
-        iconLp.gravity = Gravity.CENTER;
-        iconBox.addView(icon, iconLp);
-        if (badge != null) {
-            TextView badgeView = Theme.text(this, badge, 8.5f,
-                    Theme.ACCENT_DIS, true);
-            badgeView.setGravity(Gravity.CENTER);
-            FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            badgeLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            badgeLp.setMargins(0, 0, 0, Theme.dp(this, 3));
-            iconBox.addView(badgeView, badgeLp);
-        }
-        head.addView(iconBox, new LinearLayout.LayoutParams(
-                Theme.dp(this, 46), Theme.dp(this, 46)));
-        LinearLayout texts = Theme.col(this);
-        Theme.margins(texts, this, 12, 0, 8, 0);
-        TextView titleView = Theme.text(this, title, 15.5f, Theme.TEXT, true);
-        titleView.setSingleLine(true);
-        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(titleView);
-        TextView subView = Theme.text(this, sub, 12, Theme.FAINT, false);
-        subView.setSingleLine(true);
-        Theme.margins(subView, this, 0, 2, 0, 0);
-        texts.addView(subView);
-        head.addView(texts, Theme.lpW(this, 1));
-        final TextView onText = Theme.text(this,
-                store.getBool(prefix + "_on", true) ? "ON" : "OFF",
-                12, Theme.ACCENT_DIS, true);
-        Theme.margins(onText, this, 0, 0, 8, 0);
-        head.addView(onText);
-        Theme.ToggleView main = Theme.toggle(this,
-                store.getBool(prefix + "_on", true));
-        main.setContentDescription(title + " alert");
-        main.setOnCheckedChangeListener((v, on) -> {
-            store.putBool(prefix + "_on", on);
-            onText.setText(on ? "ON" : "OFF");
-            if (onMasterChanged != null) onMasterChanged.run();
-        });
-        head.addView(main);
-        card.addView(head);
-
-        LinearLayout chips = Theme.row(this);
-        Theme.margins(chips, this, 0, 12, 0, 0);
-        String[][] styleDefs = {{"bell", "Notify", "_notification"},
-                {"music", "Sound", "_sound"},
-                {"wave", "Vibrate", "_vibration"},
-                {"bolt", "Flash", "_flash"}};
-        for (int i = 0; i < styleDefs.length; i++) {
-            String[] sd = styleDefs[i];
-            View chip = alertStyleChip(sd[0], sd[1], prefix + sd[2],
-                    !"_flash".equals(sd[2]));
-            LinearLayout.LayoutParams chipLp = Theme.lpW(this, 1);
-            if (i < styleDefs.length - 1)
-                chipLp.setMargins(0, 0, Theme.dp(this, 8), 0);
-            chips.addView(chip, chipLp);
-        }
-        card.addView(chips);
-        return card;
-    }
-    /** Small icon+label toggle chip (approved image): selected = mint
-     *  outline/fill + check, unselected = dim panel. */
-    View alertStyleChip(String iconKind, String label, String key,
-                        boolean def) {
-        LinearLayout chip = Theme.col(this);
-        chip.setGravity(Gravity.CENTER);
-        chip.setPadding(Theme.dp(this, 4), Theme.dp(this, 9),
-                Theme.dp(this, 4), Theme.dp(this, 8));
-        Theme.IconView icon = new Theme.IconView(this, iconKind, Theme.SUB);
-        chip.addView(icon, new LinearLayout.LayoutParams(
-                Theme.dp(this, 20), Theme.dp(this, 20)));
-        TextView labelView = Theme.text(this, label, 11.5f, Theme.SUB, false);
-        labelView.setSingleLine(true);
-        labelView.setGravity(Gravity.CENTER);
-        Theme.margins(labelView, this, 0, 4, 0, 0);
-        chip.addView(labelView);
-        final boolean[] state = {store.getBool(key, def)};
-        Runnable style = () -> {
-            boolean on = state[0];
-            chip.setBackground(UiFactory.rippleBg(this,
-                    on ? Theme.OK_BG : Theme.PANEL3, 14,
-                    on ? Theme.OK : Theme.BORDER_SOFT));
-            chip.setContentDescription(label + (on ? ", on" : ", off"));
-            labelView.setText(on ? label + " ✓" : label);
-            labelView.setTextColor(on ? Theme.ACCENT_DIS : Theme.FAINT);
-            chip.setAlpha(on ? 1f : 0.65f);
-        };
-        style.run();
-        UiFactory.clickable(chip, label);
-        chip.setOnClickListener(v -> {
-            state[0] = !state[0];
-            store.putBool(key, state[0]);
-            style.run();
-        });
-        return chip;
     }
     void subPageHeader(LinearLayout page, String title, String subtitle) {
         LinearLayout head = Theme.row(this);
@@ -6556,44 +6069,6 @@ public class MainActivity extends Activity {
         d.setLayoutParams(lp);
         return d;
     }
-    /** Settings ACCESS switch row (approved image): icon badge, title,
-     *  status subtitle, SMALL compact 44x26dp switch. Row tap = grant/
-     *  setup flow; switch tap only toggles. */
-    View accessSwitchRow(boolean shizuku) {
-        LinearLayout r = Theme.row(this);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, Theme.dp(this, 5), 0, Theme.dp(this, 5));
-        r.addView(iconBadge(shizuku ? "spark" : "bolt"));
-        LinearLayout texts = Theme.col(this);
-        Theme.margins(texts, this, 10, 0, 8, 0);
-        texts.addView(Theme.text(this, shizuku ? "Shizuku" : "Root mode",
-                14.5f, Theme.TEXT, false));
-        TextView sub = Theme.text(this, "", 12.5f, Theme.FAINT, false);
-        sub.setSingleLine(true);
-        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(sub);
-        r.addView(texts, Theme.lpW(this, 1));
-        Theme.ToggleView sw = Theme.toggle(this,
-                shizuku ? store.shizukuEnabled() : store.rootEnabled());
-        sw.setContentDescription(shizuku ? "Shizuku" : "Root mode");
-        UiFactory.clickable(r, shizuku ? "Shizuku setup" : "Root mode setup");
-        r.setForeground(UiFactory.rippleFg(this, 14));
-        if (shizuku) {
-            settingsShizukuStatus = sub; settingsShizukuToggle = sw;
-            sw.setOnCheckedChangeListener((v, on) -> setShizukuMaster(on));
-            r.setOnClickListener(v -> shizukuTap());
-        } else {
-            settingsRootStatus = sub; settingsRootToggle = sw;
-            sw.setOnCheckedChangeListener((v, on) -> setRootMaster(on));
-            r.setOnClickListener(v -> {
-                if (!store.rootGrantedHint()) requestRootAccess();
-                else toast("Root " + RootHelper.statusText(store));
-            });
-        }
-        r.addView(sw);
-        updateSettingsAccessLive();
-        return r;
-    }
     /** Export debug log as .md via system file picker. */
     void exportDebugMd() {
         DebugLog.flush();
@@ -6636,27 +6111,6 @@ public class MainActivity extends Activity {
         r.setForeground(UiFactory.rippleFg(this, 14));
         return r;
     }
-    View draggableSettingsRow() {
-        Store.Mode cm = store.currentMode();
-        LinearLayout r = Theme.row(this);
-        r.setPadding(0, Theme.dp(this, 5), 0, Theme.dp(this, 5));
-        r.addView(iconBadge("refresh"));
-        LinearLayout texts = Theme.col(this);
-        Theme.margins(texts, this, 10, 0, 8, 0);
-        TextView lt = Theme.text(this, "Draggable overlay", 13.5f, Theme.TEXT, false);
-        lt.setSingleLine(true);
-        texts.addView(lt);
-        texts.addView(Theme.text(this, cm.name + " mode only · set per mode in Labels > Adjust",
-                12, Theme.FAINT, false));
-        r.addView(texts, Theme.lpW(this, 1));
-        Theme.ToggleView sw = Theme.toggle(this, cm.draggable);
-        sw.setContentDescription("Draggable overlay");
-        sw.setOnCheckedChangeListener((v, on) -> {
-            cm.draggable = on; store.saveModes(); OverlayService.refreshNow();
-        });
-        r.addView(sw);
-        return r;
-    }
     View switchRow(String iconKind, String label, String sub, String key, boolean def, Runnable after) {
         LinearLayout r = Theme.row(this);
         r.setPadding(0, Theme.dp(this, 5), 0, Theme.dp(this, 5));
@@ -6685,7 +6139,7 @@ public class MainActivity extends Activity {
     private final java.util.concurrent.atomic.AtomicBoolean
             usageAccessBusy =
             new java.util.concurrent.atomic.AtomicBoolean();
-    boolean hasUsageAccess() {
+    public boolean hasUsageAccess() {
         try {
             AppOpsManager ops = (AppOpsManager) getSystemService(APP_OPS_SERVICE);
             int mode = (Build.VERSION.SDK_INT >= 29
@@ -6722,7 +6176,7 @@ public class MainActivity extends Activity {
         }
         return false;
     }
-    boolean isBatteryUnrestricted() {
+    public boolean isBatteryUnrestricted() {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         return pm.isIgnoringBatteryOptimizations(getPackageName());
     }
@@ -6844,92 +6298,19 @@ public class MainActivity extends Activity {
         diagBodyView.setText(Precise.diagnosticReport(store));
     }
 
-    /** ACCESS Root card per approved image: status pill + Request root
-     *  button, read-only/no-writes explanation, status meanings. Root
-     *  status is Settings-only (Shizuku/Root switches live in Settings ACCESS). */
-    void rootAccessCard(LinearLayout access) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(0, Theme.dp(this, 10), 0, Theme.dp(this, 4));
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(iconBadge("bolt"));
-        LinearLayout col = Theme.col(this);
-        Theme.margins(col, this, 10, 0, 0, 0);
-        col.addView(Theme.text(this, "Root access", 15, Theme.TEXT, true));
-        String st = RootHelper.statusText(store);
-        String err = RootHelper.errorText(store);
-        String sub = "Granted".equals(st)
-                ? "Precise source: Root · read-only"
-                : "Checking\u2026".equals(st) ? "Waiting for su prompt\u2026"
-                : "Not requested".equals(st)
-                        ? "Tap Request root to elevate via su"
-                        : st + (err.isEmpty() ? "" : " · " + err);
-        col.addView(Theme.text(this, sub, 12, Theme.SUB, false));
-        head.addView(col, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView pill = Theme.text(this, st, 12,
-                "Granted".equals(st) ? Theme.ACCENT_DIS : Theme.ACCENT_CHG, true);
-        pill.setPadding(Theme.dp(this, 10), Theme.dp(this, 4),
-                Theme.dp(this, 10), Theme.dp(this, 4));
-        pill.setBackground(Theme.panel(this, Theme.PANEL2, 99, 0));
-        head.addView(pill);
-        card.addView(head, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView note = Theme.text(this,
-                "Read-only: cat USB/UCSI/policy/typec + thermal/GPU nodes. "
-                        + "No writes, no arbitrary commands. Needs "
-                        + "Magisk/KernelSU root; without root this stays "
-                        + "Denied/No su and Shizuku fallback is used.",
-                12, Theme.SUB, false);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.topMargin = Theme.dp(this, 8);
-        card.addView(note, nlp);
-        TextView meanings = Theme.text(this,
-                "Granted = live charger V/A from root · Denied = su refused"
-                        + " · No su = phone not rooted",
-                12, Theme.SUB, false);
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.topMargin = Theme.dp(this, 6);
-        card.addView(meanings, mlp);
-        TextView btn = Theme.text(this,
-                "Granted".equals(st) ? "Request root again" : "Request root",
-                14, Theme.ACCENT_CHG, true);
-        btn.setGravity(Gravity.CENTER);
-        btn.setPadding(Theme.dp(this, 16), Theme.dp(this, 10),
-                Theme.dp(this, 16), Theme.dp(this, 10));
-        btn.setBackground(UiFactory.rippleBg(this, Theme.PANEL2, 99, 0));
-        UiFactory.clickable(btn, btn.getText().toString());
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.topMargin = Theme.dp(this, 10);
-        btn.setOnClickListener(v -> requestRootAccess());
-        card.addView(btn, blp);
-        access.addView(card, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-    }
-
     /** Settings Request root flow (also Root mode switch ON, no grant). */
-    void requestRootAccess() {
+    public void requestRootAccess() {
         store.setRootEnabled(true); // explicit request = Root mode ON
         toast("Requesting root\u2026 check Magisk/KernelSU prompt");
         Precise.requestRootAccess(this, store, () -> {
             String now = RootHelper.statusText(store);
             toast("Root: " + now);
             if ("Granted".equals(now)) Precise.test(this, store);
-            if ("settings".equals(tab) && subPage == null) showTab(tab, false);
+            updateSettingsAccessLive(); // in place, no page rebuild
         });
-        if ("settings".equals(tab) && subPage == null) showTab(tab, false);
+        updateSettingsAccessLive(); // toggle/status sync, scroll kept
     }
-    void shizukuTap() {
+    public void shizukuTap() {
         if (!store.shizukuEnabled()) {
             // Tapping a dimmed precise label / Settings row turns the
             // master switch back ON, then the normal grant flow runs.
@@ -7010,7 +6391,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    void chooseAlertSound() {
+    public void chooseAlertSound() {
         Intent i = new Intent(RingtoneManager.ACTION_RINGTONE_PICKER);
         i.putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION);
         i.putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true);
@@ -7026,13 +6407,13 @@ public class MainActivity extends Activity {
             toast("No sound picker found");
         }
     }
-    void exportSettings() {
+    public void exportSettings() {
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         i.setType("application/json");
         i.putExtra(Intent.EXTRA_TITLE, "ModernOverlayInfo-new-ui-settings.json");
         startActivityForResult(i, 10);
     }
-    void importSettings() {
+    public void importSettings() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.setType("*/*");
         startActivityForResult(i, 11);
@@ -7070,7 +6451,8 @@ public class MainActivity extends Activity {
                     previewRingtone = r; r.play();
                 }
             }
-            showTab(tab, false);
+            if (settingsScreen != null)
+                settingsScreen.refreshAlertSoundName();
         } else if (requestCode == 10) {
             exportSettingsTo(data.getData());
         } else if (requestCode == 11) {

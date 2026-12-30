@@ -956,6 +956,19 @@ final class Store {
                     break;
             }
         }
+        // D3: per-mode Broadcast show/hide (bc_mode_<modeId>) is
+        // dynamic, so it cannot sit in SettingsSchema.TABLE. Export
+        // the effective value for every current mode (default ON
+        // except landscape/gaming, mirroring Broadcast.modeOn) so a
+        // restore reproduces it exactly, custom modes included.
+        java.util.List<Mode> modesCopy;
+        synchronized (this) { modesCopy = new ArrayList<>(modes); }
+        for (Mode m : modesCopy) {
+            boolean def = !"landscape".equals(m.type)
+                    && !"gaming".equals(m.type);
+            p.put(SettingsSchema.BC_MODE_PREFIX + m.id,
+                    getBool(SettingsSchema.BC_MODE_PREFIX + m.id, def));
+        }
         root.put("prefs", p);
         root.put("labelColors", labelColorsObj());
         root.put("labelAnimations", labelAnimationsObj());
@@ -1187,7 +1200,7 @@ final class Store {
 
     private static void putTyped(SharedPreferences.Editor ed,
                                  String key, Object v) {
-        SettingsSchema.Entry e = SettingsSchema.BY_KEY.get(key);
+        SettingsSchema.Entry e = SettingsSchema.entryFor(key);
         if (e == null || v == null) return;
         switch (e.type) {
             case BOOL: ed.putBoolean(key, (Boolean) v); break;

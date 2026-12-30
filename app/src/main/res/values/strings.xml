@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings screen strings (New UI redesign). Wording is the
+     pre-redesign wording unless the Phase 1 design renamed a
+     section/row. Dynamic status text from RootHelper /
+     ShizukuHelper / Precise / memory breakdown is not here yet. -->
+<resources>
+    <string name="settings_title">Settings</string>
+    <string name="settings_version" formatted="false">v%1$s</string>
+
+    <string name="settings_section_access">Access &amp; permissions</string>
+    <string name="settings_section_behaviour">Behaviour</string>
+    <string name="settings_section_alerts">Alerts</string>
+    <string name="settings_section_qs_tiles">Quick Settings tiles</string>
+    <string name="settings_section_lyrics">Lyrics</string>
+    <string name="settings_section_broadcast">Broadcast Feed</string>
+    <string name="settings_section_battery_data">Battery &amp; data</string>
+    <string name="settings_section_about">About</string>
+
+    <string name="settings_on">ON</string>
+    <string name="settings_off">OFF</string>
+    <string name="settings_granted">Granted</string>
+    <string name="settings_tap_to_grant">Tap to grant</string>
+    <string name="settings_save">Save</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_close">Close</string>
+
+    <!-- Access &amp; permissions -->
+    <string name="settings_root_mode">Root mode</string>
+    <string name="settings_root_granted_sub">Granted · precise reading</string>
+    <string name="settings_root_status_sub" formatted="false">%1$s · precise reading</string>
+    <string name="settings_root_access_title">Root access</string>
+    <string name="settings_root_access_note">Read-only: cat USB/UCSI/policy/typec + thermal/GPU nodes. No writes, no arbitrary commands. Needs Magisk/KernelSU root; without root this stays Denied/No su and Shizuku fallback is used.</string>
+    <string name="settings_root_access_meanings">Granted = live charger V/A from root · Denied = su refused · No su = phone not rooted</string>
+    <string name="settings_request_root_again">Request root again</string>
+    <string name="settings_shizuku">Shizuku</string>
+    <string name="settings_shizuku_sub" formatted="false">Precise reading · %1$s</string>
+    <string name="settings_precise_test">Precise reading test</string>
+    <string name="settings_precise_off_toast">Shizuku/Root are OFF</string>
+    <string name="settings_precise_grant_toast">Grant Shizuku or Root first</string>
+    <string name="settings_overlay_permission">Overlay permission</string>
+    <string name="settings_overlay_granted_sub">Granted · Android may hide it over Settings</string>
+    <string name="settings_overlay_permission_fail">Could not open overlay permission</string>
+    <string name="settings_usage_access">Usage Access</string>
+    <string name="settings_usage_access_fail">Could not open usage access</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_battery_unrestricted">Battery unrestricted</string>
+    <string name="settings_battery_tap_to_check">Tap to check</string>
+    <string name="settings_battery_fail">Could not open battery settings</string>
+    <string name="settings_notification_access">Notification access</string>
+    <string name="settings_notification_access_granted_sub">For lyrics · Granted</string>
+    <string name="settings_notification_access_sub">For lyrics · Tap to grant</string>
+    <string name="settings_notification_access_fail">Could not open notification access</string>
+    <string name="settings_location_calendar">Location + Calendar</string>
+    <string name="settings_location">Location</string>
+    <string name="settings_calendar">Calendar</string>
+    <string name="settings_location_calendar_sub" formatted="false">For Broadcast Feed · %1$s: %2$s · %3$s: %4$s</string>
+
+    <!-- Behaviour -->
+    <string name="settings_start_on_boot">Start on boot</string>
+    <string name="settings_start_on_boot_sub">Show overlay after restart</string>
+    <string name="settings_charging_notification">Charging notification</string>
+    <string name="settings_charging_notification_sub">Persistent notification</string>
+    <string name="settings_combine_traffic">Combine up/down traffic</string>
+    <string name="settings_combine_traffic_sub">Network label: one total speed instead of ↓ / ↑</string>
+    <string name="settings_time_format_24h">Time format 24-hour</string>
+    <string name="settings_time_format_on_sub" formatted="false">ON = 24-hour · now %1$s</string>
+    <string name="settings_time_format_off_sub" formatted="false">OFF = 12-hour AM/PM · now %1$s</string>
+    <string name="settings_auto_mode">Auto mode switching</string>
+    <string name="settings_auto_mode_sub">Landscape, charging, gaming</string>
+    <string name="settings_burn_in">Burn-in protection</string>
+    <string name="settings_burn_in_sub">Periodic 1-pixel shift</string>
+    <string name="settings_game_apps">Game apps</string>
+    <string name="settings_game_apps_sub">For Gaming detection</string>
+    <string name="settings_game_apps_hint">Package names, comma separated</string>
+
+    <!-- Alerts -->
+    <string name="settings_charging_alerts">Charging alerts</string>
+    <string name="settings_alerts_active" formatted="false">🔔 %1$d active</string>
+    <string name="settings_alert_80_title" formatted="false">Alert at 80%</string>
+    <string name="settings_alert_80_sub">Charge level</string>
+    <string name="settings_alert_full_title">Fully charged</string>
+    <string name="settings_alert_full_sub" formatted="false">100% · no current drawn</string>
+    <string name="settings_alert_notify">Notify</string>
+    <string name="settings_alert_sound_chip">Sound</string>
+    <string name="settings_alert_vibrate">Vibrate</string>
+    <string name="settings_alert_flash">Flash</string>
+    <string name="settings_alert_chip_on" formatted="false">%1$s, on</string>
+    <string name="settings_alert_chip_off" formatted="false">%1$s, off</string>
+    <string name="settings_alert_chip_checked" formatted="false">%1$s ✓</string>
+    <string name="settings_alert_sound">Alert sound</string>
+    <string name="settings_alert_sound_default">Default</string>
+    <string name="settings_preview_alert_sound">Preview alert sound</string>
+
+    <!-- Quick Settings tiles -->
+    <string name="settings_add_overlay_tile">Add Overlay QS tile</string>
+    <string name="settings_add_lyrics_tile">Add Lyrics QS tile</string>
+    <string name="settings_add_broadcast_tile">Add Broadcast QS tile</string>
+    <string name="settings_tile_ask_android">Ask Android to add it</string>
+    <string name="settings_tile_manual">Add from Quick Settings edit</string>
+
+    <!-- Lyrics / Broadcast Feed -->
+    <string name="settings_lyrics_service">Lyrics service</string>
+    <string name="settings_lyrics_on_sub">ON · QS tile: Lyrics</string>
+    <string name="settings_lyrics_off_sub">OFF · no lyric battery/resource use</string>
+    <string name="settings_lyrics_providers">Lyrics Providers</string>
+    <string name="settings_lyrics_providers_sub">Priority, keys, cache</string>
+    <string name="settings_lyrics_providers_no_access_sub">Needs notification access</string>
+    <string name="settings_broadcast_banner">Banner</string>
+    <string name="settings_broadcast_banner_desc">Broadcast banner</string>
+    <string name="settings_broadcast_on_sub">ON · QS tile: Broadcast</string>
+    <string name="settings_broadcast_off_sub">OFF · no fetch or rotate work</string>
+    <string name="settings_broadcast_entry_sub">Banner, holidays, conditions, news, calendar</string>
+    <string name="settings_broadcast_entry_off_sub">OFF · tap to set up</string>
+
+    <!-- Battery &amp; data -->
+    <string name="settings_design_capacity">Design capacity</string>
+    <string name="settings_design_capacity_value" formatted="false">%1$d mAh</string>
+    <string name="settings_design_capacity_title">Design capacity (mAh)</string>
+    <string name="settings_design_capacity_error">Enter at least 100 mAh</string>
+    <string name="settings_export">Export settings</string>
+    <string name="settings_export_sub">Save settings to a file</string>
+    <string name="settings_import">Import settings</string>
+    <string name="settings_import_sub">Restore settings from a file</string>
+    <string name="settings_app_memory">App memory (PSS)</string>
+    <string name="settings_debug_mode">Debug mode</string>
+    <string name="settings_debug_mode_sub">Logs, filters and export</string>
+
+    <!-- About / reset -->
+    <string name="settings_app_version">App version</string>
+    <string name="settings_reset_all">Reset all settings</string>
+    <string name="settings_reset_all_sub">Modes, labels, positions and preferences return to defaults</string>
+    <string name="settings_reset_title">Reset all settings?</string>
+    <string name="settings_reset_message">Modes, labels, positions and preferences return to defaults.</string>
+    <string name="settings_reset_export_first">Export first</string>
+    <string name="settings_reset_confirm">Reset</string>
+</resources>

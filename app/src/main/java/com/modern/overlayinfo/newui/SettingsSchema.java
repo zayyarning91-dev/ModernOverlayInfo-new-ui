@@ -241,6 +241,29 @@ final class SettingsSchema {
         return e != null && e.privileged;
     }
 
+    /** Per-mode Broadcast show/hide keys (D3): bc_mode_<modeId>
+     *  is dynamic (custom mode ids cannot be enumerated in TABLE),
+     *  so it is recognized by prefix instead. Boolean, exportable
+     *  and importable, never privileged. Old export files without
+     *  these keys still import (local values are kept, as with any
+     *  absent pref). */
+    static final String BC_MODE_PREFIX = "bc_mode_";
+
+    static boolean isBcModeKey(String key) {
+        if (key == null || !key.startsWith(BC_MODE_PREFIX)) return false;
+        String id = key.substring(BC_MODE_PREFIX.length());
+        return !id.isEmpty() && id.length() <= MAX_MODE_ID
+                && id.trim().equals(id);
+    }
+
+    /** Table entry for a key, or a synthetic bool entry for a
+     *  dynamic bc_mode_<modeId> key; null for unknown keys. */
+    static Entry entryFor(String key) {
+        Entry e = BY_KEY.get(key);
+        if (e != null) return e;
+        return isBcModeKey(key) ? bool(key) : null;
+    }
+
     /** Sanitized prefs: only schema keys, correct types, clamped /
      *  truncated values. Privileged keys are reported separately
      *  and included only when includePrivileged is true. */
@@ -255,7 +278,7 @@ final class SettingsSchema {
         PrefsResult r = new PrefsResult();
         if (raw == null) return r;
         for (Map.Entry<String, Object> kv : raw.entrySet()) {
-            Entry e = BY_KEY.get(kv.getKey());
+            Entry e = entryFor(kv.getKey());
             if (e == null || !e.importable) { r.dropped++; continue; }
             Object v = coerce(e, kv.getValue());
             if (v == null) { r.dropped++; continue; }

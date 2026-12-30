@@ -1516,11 +1516,19 @@ public class DebugTests {
                 &&main4.contains("UiFactory.attachHoldRepeat"));
             ok("max width stepper",main4.contains(
                 "lyricsStepperRow(\"Max line width\""));
-            ok("settings 24h toggle visible",main4.contains(
-                "\"Time format 24-hour\"")
-                &&main4.contains("store.set24Hour(on)"));
-            ok("settings lyrics master switch",main4.contains("lyricsMasterRow()")
-                &&main4.contains("\"Lyrics service\""));
+            // Settings moved to SettingsScreen (New UI redesign);
+            // wording now in strings.xml, same keys/behaviour.
+            String set4=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/SettingsScreen.java")),"UTF-8");
+            String str4=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/res/values/strings.xml")),"UTF-8");
+            ok("settings 24h toggle visible",set4.contains(
+                "R.string.settings_time_format_24h")
+                &&str4.contains("Time format 24-hour")
+                &&set4.contains("store.set24Hour(on)"));
+            ok("settings lyrics master switch",set4.contains("lyricsMasterRow()")
+                &&str4.contains("Lyrics service")
+                &&main4.contains("settingsScreenOrCreate().lyricsMasterRow()"));
             ok("master gates wired",lyr4.contains("if (!masterOn(store)) return null; // no network")
                 &&lyr4.contains("if (!masterOn(ctx)) return null; // no media-session")
                 &&svc4.contains("Lyrics.masterOn(store)"));
@@ -1559,19 +1567,28 @@ public class DebugTests {
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Lyrics.java")),"UTF-8");
             String svc5=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
-            int gen=main5.indexOf("sectionHead(\"GENERAL\")");
-            int lyrSec=main5.indexOf("sectionHead(\"LYRICS\")",gen);
-            int alerts=main5.indexOf("buildAlertsSection(page);",gen);
-            int data=main5.indexOf("sectionHead(\"DATA\")",gen);
-            ok("settings lyrics below general",gen>=0&&lyrSec>gen
-                &&alerts>lyrSec&&data>alerts);
+            // New approved Settings order (Phase 1 section 4) in
+            // SettingsScreen: Behaviour, Alerts, QS tiles, Lyrics,
+            // Broadcast, Battery & data.
+            String set5=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/SettingsScreen.java")),"UTF-8");
+            int gen=set5.indexOf("buildBehaviour(page);");
+            int alerts=set5.indexOf("buildAlerts(page);",gen);
+            int qs=set5.indexOf("buildQsTiles(page);",gen);
+            int lyrSec=set5.indexOf("buildLyrics(page);",gen);
+            int bcSec=set5.indexOf("buildBroadcast(page);",gen);
+            int data=set5.indexOf("buildBatteryData(page);",gen);
+            ok("settings lyrics below general",gen>=0&&alerts>gen
+                &&qs>alerts&&lyrSec>qs&&bcSec>lyrSec&&data>bcSec);
             ok("intro wired accept+candidate",lyr5.contains("armIntro(store, key, result")
                 &&lyr5.contains("armIntro(store, key, parsed, s.positionMs, true)")
                 &&lyr5.contains("introActiveText(key)"));
             ok("notification provider type",lyr5.contains(
                 "info.source = providerTypeLabel(cur, curTier);")
                 &&svc5.contains("info.source"));
-            ok("overlay settings note",main5.contains(
+            String str5=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/res/values/strings.xml")),"UTF-8");
+            ok("overlay settings note",str5.contains(
                 "Android may hide it over Settings")
                 &&svc5.contains("TYPE_APPLICATION_OVERLAY"));
         } catch (Exception e) { ok("v182 source readable",false); }
@@ -2670,15 +2687,20 @@ public class DebugTests {
                 "requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 7);\n        }\n        restoreNav"));
             ok("qs tile request api33",main6.contains("requestAddTileService")
                 &&main6.contains("SDK_INT < 33"));
-            int acc=main6.indexOf("sectionHead(\"ACCESS\")");
-            int perm=main6.indexOf("sectionHead(\"PERMISSIONS\")");
-            int gen6=main6.indexOf("sectionHead(\"GENERAL\")");
-            int lyr6=main6.indexOf("sectionHead(\"LYRICS\")",gen6);
-            int al6=main6.indexOf("sectionHead(\"ALERTS\")");
-            int dat6=main6.indexOf("sectionHead(\"DATA\")");
-            int abo6=main6.indexOf("sectionHead(\"ABOUT\")");
-            ok("settings grouped order",acc>=0&&perm>acc&&gen6>perm
-                &&lyr6>gen6&&al6>lyr6&&dat6>al6&&abo6>dat6);
+            // New approved grouping/order in SettingsScreen
+            // (Access & permissions merges old ACCESS+PERMISSIONS).
+            String set6=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/SettingsScreen.java")),"UTF-8");
+            int acc=set6.indexOf("buildAccess(page);");
+            int gen6=set6.indexOf("buildBehaviour(page);");
+            int al6=set6.indexOf("buildAlerts(page);");
+            int qs6=set6.indexOf("buildQsTiles(page);");
+            int lyr6=set6.indexOf("buildLyrics(page);");
+            int bc6=set6.indexOf("buildBroadcast(page);");
+            int dat6=set6.indexOf("buildBatteryData(page);");
+            int abo6=set6.indexOf("buildAbout(page);");
+            ok("settings grouped order",acc>=0&&gen6>acc&&al6>gen6
+                &&qs6>al6&&lyr6>qs6&&bc6>lyr6&&dat6>bc6&&abo6>dat6);
             ok("home overlay banner",main6.contains("Overlay permission needed")
                 &&main6.contains("Grant overlay permission"));
             ok("tab transition 200ms",main6.contains("setDuration(200)"));
@@ -2733,7 +2755,9 @@ public class DebugTests {
                     main191.contains("compactBg(this, Theme.PANEL2, 999, 0, 3, 9)")
                     &&main191.contains("UiFactory.expandTouch(row, animBtn, 48, 48)")
                     &&main191.contains("UiFactory.expandTouch(row, dotBox, 48, 48)"));
-                ok("lyrics row whole tap",main191.contains("r.setOnClickListener(v -> sw.toggle())"));
+                String set191=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/SettingsScreen.java")),"UTF-8");
+            ok("lyrics row whole tap",set191.contains("r.setOnClickListener(v -> sw.toggle())"));
                 ok("background memory release",main191.contains("releaseBackgroundMemory")
                     &&main191.contains("root = null; shell = null")
                     &&lyr191.contains("static void trimMemory")
@@ -3462,8 +3486,13 @@ public class DebugTests {
                 ok("bc tile manifest",man.contains("BroadcastTileService")
                     &&man.contains("ACCESS_COARSE_LOCATION")
                     &&man.contains("READ_CALENDAR"));
+                String setBc=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/SettingsScreen.java")),"UTF-8");
+                String strBc=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/res/values/strings.xml")),"UTF-8");
                 ok("bc settings page",main.contains("buildBroadcastPage")
-                    &&main.contains("BROADCAST FEED")
+                    &&setBc.contains("R.string.settings_section_broadcast")
+                    &&strBc.contains("Broadcast Feed")
                     &&main.contains("SHOW IN MODES")
                     &&main.contains("Add keyword"));
                 ok("bc home location",main.contains("homeLocationText")
@@ -3511,6 +3540,8 @@ public class DebugTests {
                     &&main.contains("Animation speed")
                     &&!main.contains("broadcastChoice(\"")
                     &&main.split("Add Broadcast QS tile").length==2
+                    &&setBc.contains("R.string.settings_add_broadcast_tile")
+                    &&strBc.contains("Add Broadcast QS tile")
                     &&!main.contains("\\\\u00B7"));
                 ok("bc v1108 emoji interleave countday",
                     svc.contains("broadcastFocus")
@@ -3953,6 +3984,77 @@ public class DebugTests {
                 ok("network anim geometry 50ms",
                     svc22.contains("\"network\".equals(w.id) ? 50 : 33"));
             } catch (Exception e) { ok("v11022 source readable "+e,false); }
+        }
+        // ---- New UI Settings redesign + D3 bc_mode export ----
+        {
+            // bc_mode_<modeId> round-trips through sanitize/validate
+            // (dynamic key, incl. custom mode ids); wrong types and
+            // empty ids are dropped; old files without it import.
+            java.util.Map<String,Object> bcRaw=new java.util.LinkedHashMap<>();
+            bcRaw.put("bc_mode_normal",false);
+            bcRaw.put("bc_mode_custom123",true);
+            bcRaw.put("bc_mode_landscape",true);
+            bcRaw.put("bc_mode_","yes");
+            bcRaw.put("bc_mode_gaming","yes");
+            SettingsSchema.PrefsResult bcPr=
+                SettingsSchema.sanitizePrefs(bcRaw,false);
+            eq("bc_mode normal kept",bcPr.values.get("bc_mode_normal"),false);
+            eq("bc_mode custom kept",bcPr.values.get("bc_mode_custom123"),true);
+            eq("bc_mode landscape kept",bcPr.values.get("bc_mode_landscape"),true);
+            ok("bc_mode bad dropped",!bcPr.values.containsKey("bc_mode_")
+                &&!bcPr.values.containsKey("bc_mode_gaming"));
+            ok("bc_mode entry exportable",
+                SettingsSchema.entryFor("bc_mode_normal").exportable
+                &&SettingsSchema.entryFor("bc_mode_normal").importable
+                &&!SettingsSchema.isPrivileged("bc_mode_normal")
+                &&SettingsSchema.entryFor("bc_mode_")==null
+                &&SettingsSchema.entryFor("unknown_key")==null);
+            java.util.Map<String,Object> bcMode=new java.util.LinkedHashMap<>();
+            bcMode.put("id","normal"); bcMode.put("name","Normal");
+            bcMode.put("type","normal");
+            java.util.Map<String,Object> bcRoot=new java.util.LinkedHashMap<>();
+            bcRoot.put("app",SettingsSchema.APP_NAME);
+            bcRoot.put("version",(long)SettingsSchema.EXPORT_VERSION);
+            bcRoot.put("modes",Arrays.asList(bcMode));
+            java.util.Map<String,Object> bcPrefs=new java.util.LinkedHashMap<>();
+            bcPrefs.put("bc_mode_normal",false);
+            bcRoot.put("prefs",bcPrefs);
+            SettingsSchema.Plan bcPlan=
+                SettingsSchema.validate(bcRoot,false,1080,2400);
+            ok("bc_mode validate roundtrip",bcPlan.error==null
+                &&Boolean.FALSE.equals(bcPlan.prefs.values.get("bc_mode_normal")));
+            bcRoot.put("prefs",new java.util.LinkedHashMap<>());
+            ok("old export without bc_mode imports",
+                SettingsSchema.validate(bcRoot,false,1080,2400).error==null);
+            try {
+                String setSrc=java.nio.file.Files.readString(java.nio.file.Path.of(
+                    "app/src/main/java/com/modern/overlayinfo/newui/SettingsScreen.java"));
+                String mainSrc9=java.nio.file.Files.readString(java.nio.file.Path.of(
+                    "app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java"));
+                String storeSrc9=java.nio.file.Files.readString(java.nio.file.Path.of(
+                    "app/src/main/java/com/modern/overlayinfo/newui/Store.java"));
+                ok("bc_mode exported per mode",
+                    storeSrc9.contains("BC_MODE_PREFIX + m.id")
+                    &&storeSrc9.contains("SettingsSchema.entryFor(key)"));
+                // Approved removals: dead qs_tile row gone (schema
+                // key kept), Draggable out of Settings, one Root row
+                // (no duplicate root sub-card).
+                ok("qs_tile row removed schema kept",
+                    !setSrc.contains("\"qs_tile\"")
+                    &&SettingsSchema.BY_KEY.containsKey("qs_tile"));
+                ok("draggable out of settings",
+                    !setSrc.contains("Draggable overlay")
+                    &&!mainSrc9.contains("draggableSettingsRow"));
+                ok("root one row no subcard",
+                    !mainSrc9.contains("rootAccessCard")
+                    &&setSrc.split("accessSwitchRow\\(false\\)").length==2
+                    &&setSrc.contains("showRootAccessDialog"));
+                ok("settings no overlay master",
+                    !setSrc.contains("overlay_on"));
+                ok("settings reset export first",
+                    setSrc.contains("settings_reset_export_first")
+                    &&setSrc.contains("host.exportSettings()"));
+            } catch (Exception e) { ok("settings redesign source readable "+e,false); }
         }
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
