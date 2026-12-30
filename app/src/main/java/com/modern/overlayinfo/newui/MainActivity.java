@@ -26,7 +26,7 @@ import rikka.shizuku.Shizuku;
  * Labels = search/groups/drag-sort/switch + per-mode Adjust sheet. Modes. Settings.
  */
 public class MainActivity extends Activity
-        implements SettingsScreen.Host {
+        implements SettingsScreen.Host, ModesScreen.Host {
     Store store; Sessions sessions; Metrics metrics;
     FrameLayout root; LinearLayout pageHost; LinearLayout navBar; LinearLayout shell;
     TextView chipModeView;
@@ -64,6 +64,10 @@ public class MainActivity extends Activity
     // released. Also supplies the Lyrics/Broadcast master rows on
     // their sub-pages so QS-tile sync keeps working there.
     SettingsScreen settingsScreen;
+    // Modes screen (extracted, New UI redesign): owns its view
+    // refs and in-place refresh; disposed when the page is
+    // released, like SettingsScreen.
+    ModesScreen modesScreen;
     OutlineTextView broadcastPreview;
     android.animation.ValueAnimator broadcastPreviewAnim;
     TextView homeLocationView;
@@ -71,7 +75,7 @@ public class MainActivity extends Activity
     // tile toggle must update the open switch too (v1.9.3). The
     // QS shade does not pause this activity, so the prefs
     // listener below (not onResume alone) refreshes in place.
-    Theme.ToggleView homeOverlayToggle, modesOverlayToggle;
+    Theme.ToggleView homeOverlayToggle;
     final SharedPreferences.OnSharedPreferenceChangeListener
             lyricsMasterListener = (prefs, key) -> {
         if (Lyrics.MASTER_KEY.equals(key))
@@ -86,18 +90,20 @@ public class MainActivity extends Activity
             runOnUiThread(this::refreshModePage);
     };
     void refreshModePage() {
-        if (foreground && pageHost != null
-                && pageHost.getChildCount() > 0
-                && ("home".equals(tab) || "modes".equals(tab)))
-            showTab(tab, false);
+        if (!foreground || pageHost == null
+                || pageHost.getChildCount() == 0) return;
+        if ("modes".equals(tab) && subPage == null
+                && modesScreen != null)
+            // In place: badges + why line, scroll/focus survive.
+            modesScreen.refreshInPlace();
+        else if ("home".equals(tab)) showTab(tab, false);
     }
     void refreshOverlayToggles() {
         if (store == null) return;
         boolean on = store.overlayOn();
         if (homeOverlayToggle != null)
             homeOverlayToggle.setChecked(on); // no notify: no loop
-        if (modesOverlayToggle != null)
-            modesOverlayToggle.setChecked(on);
+        if (modesScreen != null) modesScreen.refreshOverlayToggle();
     }
     void refreshLyricsMasterRow() {
         if (settingsScreen != null) settingsScreen.refreshLyricsMaster();
@@ -307,6 +313,11 @@ public class MainActivity extends Activity
         if (settingsScreen != null && "settings".equals(tab)
                 && subPage == null)
             settingsScreen.refreshPermissionStatuses();
+        // Auto may have switched mode while paused (pref listener
+        // was unregistered): why line/badges refresh in place.
+        if (modesScreen != null && "modes".equals(tab)
+                && subPage == null)
+            modesScreen.refreshInPlace();
         if (root == null) { buildShell(); applyBlackStatusBar(); }
         else { applyBlackStatusBar(); root.requestApplyInsets(); }
         applyAccent(new Battery(this).pluggedIn(), false);
@@ -595,7 +606,8 @@ public class MainActivity extends Activity
         debugAddView = debugRemoveView = debugUpdateView = null;
         debugScrollView = null; debugChipViews.clear();
         disposeSettingsScreen();
-        homeOverlayToggle = null; modesOverlayToggle = null;
+        disposeModesScreen();
+        homeOverlayToggle = null;
         cellView = null; healthRing = null;
         homePct = homeState = homeEta = homeLive = null;
         heroVolts = heroTemp = heroTempWord = heroCurrent = heroCurrentSub = heroPower = heroPowerSub = null;
@@ -949,6 +961,7 @@ public class MainActivity extends Activity
     void showTab(String target, boolean animate) {
         captureNavScroll();
         disposeSettingsScreen(); // rebuilt by buildSettings if needed
+        disposeModesScreen(); // rebuilt by buildModes if needed
         subPage = null;
         target = NavState.sanitizeTab(target);
         if (navBar != null) navBar.setVisibility(View.VISIBLE);
@@ -1189,7 +1202,7 @@ public class MainActivity extends Activity
             toast(failMsg);
         }
     }
-    void setOverlay(boolean on) {
+    public void setOverlay(boolean on) {
         // Never show ON (Home/Modes/QS) when the overlay cannot
         // draw: keep the committed state OFF and open permission,
         // exactly like the QS tile (v1.9.3 state sync).
@@ -1202,7 +1215,7 @@ public class MainActivity extends Activity
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + getPackageName())),
                     "Could not open overlay permission");
-            showTab(tab, false);
+            if (!refreshModesInPlace()) showTab(tab, false);
             return;
         }
         // Commit BEFORE service start/stop + tile refresh so every
@@ -1219,7 +1232,15 @@ public class MainActivity extends Activity
             else OverlayService.stop(this);
         }
         OverlayTileService.requestUpdate(this);
-        showTab(tab, false);
+        if (!refreshModesInPlace()) showTab(tab, false);
+    }
+    /** Modes open: update switches/badges/why line in place
+     *  instead of rebuilding the page. True when handled. */
+    boolean refreshModesInPlace() {
+        if (!"modes".equals(tab) || subPage != null
+                || modesScreen == null) return false;
+        modesScreen.refreshInPlace();
+        return true;
     }
     /** Manual mode pick. With Auto OFF this is the settled manual
      *  lock. With Auto ON it becomes a manual override: held until
@@ -1233,9 +1254,9 @@ public class MainActivity extends Activity
         } else {
             store.clearAutoOverride();
         }
-        // Overlay updates instantly, before the page rebuild.
+        // Overlay updates instantly, before the page refresh.
         OverlayService.modeChangedNow();
-        showTab(tab, false);
+        if (!refreshModesInPlace()) showTab(tab, false);
     }
 
     // ================= HOME (G Battery Cell, exact approved image) =================
@@ -1828,65 +1849,27 @@ public class MainActivity extends Activity
         return box;
     }
     // ================= MODES =================
-    // Modes page = approved image: active-mode hero with that mode's adjust
-    // options (font/opacity/outline/shadow/refresh/position), no label
-    // chips; Other modes rows each with an Adjust button; Auto/Manual and
-    // add-mode retained; overflow menu retained (hero dots + row dots).
-    String modeIconKind(Store.Mode m) {
-        switch (m.type) {
-            case "landscape": return "image";
-            case "charging": return "bolt";
-            case "gaming": return "game";
-            case "custom": return "sliders";
-            default: return "spark";
+    // Modes UI lives in ModesScreen (New UI redesign); this
+    // Activity is host/navigation only.
+    void disposeModesScreen() {
+        if (modesScreen != null) {
+            modesScreen.dispose();
+            modesScreen = null;
         }
     }
-    String modeDescriptor(Store.Mode m, Battery b) {
-        switch (m.type) {
-            case "normal": return "Everyday · Auto";
-            case "landscape": return "Wide layout · Auto";
-            case "charging": return b.pluggedIn() ? b.chargingLine()
-                    : "Plugged in · ask 5s";
-            case "gaming": return "Performance · Auto";
-            default: return "Custom · " + m.trigger;
-        }
+    void buildModes(LinearLayout page) {
+        disposeModesScreen();
+        modesScreen = new ModesScreen(this);
+        modesScreen.build(page);
     }
-    void saveModeStyleLive(Store.Mode m) {
-        store.saveModes(); // per-mode: only this mode changes
-        OverlayService.refreshNow();
-        if (m.id.equals(editModeId)) updatePreview();
+    // ---- ModesScreen.Host ----
+    public void selectMode(Store.Mode m) { selectModeManually(m); }
+    public void editModeOverlay(Store.Mode m) {
+        editModeId = m.id; // portrait: chip/row select never rotates
+        showTab("labels", true);
     }
-    LinearLayout heroTile() {
-        LinearLayout t = Theme.col(this);
-        t.setBackground(Theme.panel(this, Color.argb(150, 33, 26, 46), 18,
-                Theme.BORDER_SOFT));
-        t.setPadding(Theme.dp(this, 13), Theme.dp(this, 11),
-                Theme.dp(this, 13), Theme.dp(this, 9));
-        t.setMinimumHeight(Theme.dp(this, 92));
-        return t;
-    }
-    LinearLayout heroTileHead(String iconKind, String title) {
-        LinearLayout head = Theme.row(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        if (iconKind != null) {
-            Theme.IconView icon = new Theme.IconView(this, iconKind, Theme.ACCENT);
-            head.addView(icon, new LinearLayout.LayoutParams(
-                    Theme.dp(this, 19), Theme.dp(this, 19)));
-            Theme.margins(icon, this, 0, 0, 7, 0);
-        }
-        TextView t = Theme.text(this, title, 14.5f, Theme.TEXT, false);
-        t.setSingleLine(true);
-        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        head.addView(t, Theme.lpW(this, 1));
-        return head;
-    }
-    TextView heroTileValue(String value) {
-        TextView v = Theme.text(this, value, 12.5f, Theme.SUB, false);
-        v.setSingleLine(true);
-        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        Theme.margins(v, this, 26, 3, 0, 0);
-        return v;
-    }
+    /** Accent slider (label animation sheet; was shared with the
+     *  old Modes hero tiles). */
     SeekBar heroSlider(int progress, int max) {
         SeekBar bar = new SeekBar(this);
         bar.setMax(max);
@@ -1895,401 +1878,6 @@ public class MainActivity extends Activity
         bar.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         bar.setPadding(0, Theme.dp(this, 5), 0, 0);
         return bar;
-    }
-    LinearLayout heroTileRow(View left, View right) {
-        LinearLayout row = Theme.row(this);
-        row.setGravity(Gravity.TOP);
-        LinearLayout.LayoutParams llp = Theme.lpW(this, 1);
-        llp.setMargins(0, 0, Theme.dp(this, 10), 0);
-        row.addView(left, llp);
-        row.addView(right, Theme.lpW(this, 1));
-        Theme.margins(row, this, 0, 10, 0, 0);
-        return row;
-    }
-    void buildModes(LinearLayout page) {
-        Battery b = new Battery(this);
-        Store.Mode active = store.currentMode();
-
-        // Header (image): back circle, Modes + subtitle, overflow circle.
-        LinearLayout head = Theme.row(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout back = new FrameLayout(this);
-        back.setBackground(Theme.panel(this, Theme.PANEL, 999, Theme.BORDER_SOFT));
-        Theme.IconView backIcon = new Theme.IconView(this, "left", Theme.TEXT);
-        FrameLayout.LayoutParams bip = new FrameLayout.LayoutParams(
-                Theme.dp(this, 20), Theme.dp(this, 20));
-        bip.gravity = Gravity.CENTER;
-        back.addView(backIcon, bip);
-        back.setOnClickListener(v -> showTab("home", true));
-        UiFactory.clickable(back, "Back to Home");
-        back.setBackground(UiFactory.rippleBg(this, Theme.PANEL, 999, Theme.BORDER_SOFT));
-        head.addView(back, new LinearLayout.LayoutParams(
-                Theme.dp(this, 48), Theme.dp(this, 48)));
-        LinearLayout titles = Theme.col(this);
-        Theme.margins(titles, this, 13, 0, 8, 0);
-        titles.addView(Theme.text(this, "Modes", 25, Theme.TEXT, true));
-        TextView subtitle = Theme.text(this, "Personalize how your display feels",
-                12.5f, Theme.SUB, false);
-        subtitle.setSingleLine(true);
-        subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        Theme.margins(subtitle, this, 0, 2, 0, 0);
-        titles.addView(subtitle);
-        head.addView(titles, Theme.lpW(this, 1));
-        FrameLayout dotsBox = new FrameLayout(this);
-        dotsBox.setBackground(Theme.panel(this, Theme.PANEL, 999, Theme.BORDER_SOFT));
-        Theme.IconView dotsIcon = new Theme.IconView(this, "dotsv", Theme.TEXT);
-        FrameLayout.LayoutParams dip = new FrameLayout.LayoutParams(
-                Theme.dp(this, 20), Theme.dp(this, 20));
-        dip.gravity = Gravity.CENTER;
-        dotsBox.addView(dotsIcon, dip);
-        dotsBox.setOnClickListener(v -> modeMenu(v, active));
-        UiFactory.clickable(dotsBox, active.name + " mode options");
-        dotsBox.setBackground(UiFactory.rippleBg(this, Theme.PANEL, 999, Theme.BORDER_SOFT));
-        head.addView(dotsBox, new LinearLayout.LayoutParams(
-                Theme.dp(this, 48), Theme.dp(this, 48)));
-        Theme.margins(head, this, 0, 2, 0, 14);
-        page.addView(head);
-
-        // Active hero: gradient plum card, mint border, adjust tiles inside.
-        LinearLayout hero = Theme.col(this);
-        android.graphics.drawable.GradientDrawable heroBg =
-                Theme.gradientPanel(this, Color.rgb(62, 44, 84), Color.rgb(35, 24, 52), 26);
-        heroBg.setStroke(Math.max(1, Theme.dp(this, 1)), Theme.withAlpha(Theme.ACCENT, 150));
-        hero.setBackground(heroBg);
-        hero.setPadding(Theme.dp(this, 15), Theme.dp(this, 15),
-                Theme.dp(this, 15), Theme.dp(this, 15));
-        Theme.margins(hero, this, 0, 0, 0, 16);
-
-        LinearLayout heroHead = Theme.row(this);
-        heroHead.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout sparkBox = new FrameLayout(this);
-        sparkBox.setBackground(Theme.panel(this, Theme.ACCENT, 999, 0));
-        Theme.IconView spark = new Theme.IconView(this, modeIconKind(active), Theme.DARK);
-        FrameLayout.LayoutParams sip = new FrameLayout.LayoutParams(
-                Theme.dp(this, 27), Theme.dp(this, 27));
-        sip.gravity = Gravity.CENTER;
-        sparkBox.addView(spark, sip);
-        heroHead.addView(sparkBox, new LinearLayout.LayoutParams(
-                Theme.dp(this, 54), Theme.dp(this, 54)));
-        LinearLayout heroTitles = Theme.col(this);
-        Theme.margins(heroTitles, this, 13, 0, 8, 0);
-        TextView heroName = Theme.text(this, active.name, 23, Theme.TEXT, true);
-        heroName.setSingleLine(true);
-        heroName.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        heroTitles.addView(heroName);
-        TextView heroSub = Theme.text(this, "Active now · "
-                + modeDescriptor(active, b) + " · " + active.shownCount() + " labels",
-                11.5f, Theme.SUB, false);
-        heroSub.setSingleLine(true);
-        heroSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        Theme.margins(heroSub, this, 0, 3, 0, 0);
-        heroTitles.addView(heroSub);
-        heroHead.addView(heroTitles, Theme.lpW(this, 1));
-        TextView activePill = Theme.text(this, "● ACTIVE", 10.5f, Theme.DARK, true);
-        activePill.setSingleLine(true);
-        activePill.setBackground(Theme.panel(this, Theme.ACCENT, 999, 0));
-        activePill.setPadding(Theme.dp(this, 9), Theme.dp(this, 5),
-                Theme.dp(this, 9), Theme.dp(this, 5));
-        heroHead.addView(activePill);
-        Theme.ToggleView ovToggle = Theme.toggle(this, store.overlayOn());
-        modesOverlayToggle = ovToggle;
-        ovToggle.setContentDescription("Overlay");
-        Theme.margins(ovToggle, this, 9, 0, 0, 0);
-        ovToggle.setOnCheckedChangeListener((v, on) -> setOverlay(on));
-        heroHead.addView(ovToggle);
-        hero.addView(heroHead);
-
-        // Tiles row 1: Font | Opacity
-        LinearLayout fontTile = heroTile();
-        LinearLayout fontHead = Theme.row(this);
-        fontHead.setGravity(Gravity.CENTER_VERTICAL);
-        TextView aa = Theme.text(this, "Aa", 16, Theme.ACCENT, true);
-        fontHead.addView(aa);
-        Theme.margins(aa, this, 0, 0, 7, 0);
-        fontHead.addView(Theme.text(this, "Font", 14.5f, Theme.TEXT, false), Theme.lpW(this, 1));
-        TextView fontChev = Theme.text(this, "›", 20, Theme.FAINT, false);
-        fontHead.addView(fontChev);
-        fontTile.addView(fontHead);
-        fontTile.addView(heroTileValue(active.font));
-        fontTile.setOnClickListener(v -> {
-            String[] fonts = {"Mono", "Default", "Condensed", "Rounded", "Serif", "Bold"};
-            new AlertDialog.Builder(this).setTitle("Font · " + active.name + " only")
-                    .setItems(fonts, (d, w) -> {
-                        active.font = fonts[w];
-                        saveModeStyleLive(active);
-                        showTab(tab, false);
-                    }).show();
-        });
-        LinearLayout opacityTile = heroTile();
-        opacityTile.addView(heroTileHead("opacity", "Opacity"));
-        TextView opacityVal = heroTileValue(active.opacity + "%");
-        opacityTile.addView(opacityVal);
-        SeekBar opacityBar = heroSlider(active.opacity, 100);
-        opacityBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
-                opacityVal.setText(p + "%");
-                if (fromUser) { active.opacity = Math.max(5, p); saveModeStyleLive(active); }
-            }
-            @Override public void onStartTrackingTouch(SeekBar sb) {}
-            @Override public void onStopTrackingTouch(SeekBar sb) {}
-        });
-        opacityTile.addView(opacityBar, Theme.full());
-        hero.addView(heroTileRow(fontTile, opacityTile));
-
-        // Tiles row 2: Outline | Shadow (strength sliders, 0 = off)
-        LinearLayout outlineTile = heroTile();
-        outlineTile.addView(heroTileHead("outline", "Outline"));
-        int outlineEff = active.outlineOn ? active.outlineStrength : 0;
-        TextView outlineVal = heroTileValue(outlineEff == 0 ? "Off" : outlineEff + "%");
-        outlineTile.addView(outlineVal);
-        SeekBar outlineBar = heroSlider(outlineEff, 100);
-        outlineBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
-                outlineVal.setText(p == 0 ? "Off" : p + "%");
-                if (fromUser) {
-                    active.outlineOn = p > 0;
-                    if (p > 0) active.outlineStrength = p;
-                    saveModeStyleLive(active);
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar sb) {}
-            @Override public void onStopTrackingTouch(SeekBar sb) {}
-        });
-        outlineTile.addView(outlineBar, Theme.full());
-        LinearLayout shadowTile = heroTile();
-        shadowTile.addView(heroTileHead("shadow", "Shadow"));
-        int shadowEff = active.shadowOn ? active.shadowStrength : 0;
-        TextView shadowVal = heroTileValue(shadowEff == 0 ? "Off"
-                : shadowEff < 40 ? "Light" : shadowEff < 80 ? "Soft" : "Strong");
-        shadowTile.addView(shadowVal);
-        SeekBar shadowBar = heroSlider(shadowEff, 100);
-        shadowBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
-                shadowVal.setText(p == 0 ? "Off" : p < 40 ? "Light" : p < 80 ? "Soft" : "Strong");
-                if (fromUser) {
-                    active.shadowOn = p > 0;
-                    if (p > 0) active.shadowStrength = p;
-                    saveModeStyleLive(active);
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar sb) {}
-            @Override public void onStopTrackingTouch(SeekBar sb) {}
-        });
-        shadowTile.addView(shadowBar, Theme.full());
-        hero.addView(heroTileRow(outlineTile, shadowTile));
-
-        // Tiles row 3: Refresh interval | Position
-        // (Real per-mode update interval in seconds — never faked as Hz.)
-        LinearLayout refreshTile = heroTile();
-        refreshTile.addView(heroTileHead("refresh", "Refresh interval"));
-        TextView refreshVal = heroTileValue(Battery.trim(active.intervalMs / 1000.0, 1) + " s");
-        refreshTile.addView(refreshVal);
-        LinearLayout refreshSeg = Theme.row(this);
-        refreshSeg.setBackground(Theme.panel(this, Theme.PANEL3, 999, 0));
-        refreshSeg.setPadding(Theme.dp(this, 3), Theme.dp(this, 3),
-                Theme.dp(this, 3), Theme.dp(this, 3));
-        Theme.margins(refreshSeg, this, 0, 7, 0, 0);
-        for (int ms : new int[]{1000, 2000, 5000}) {
-            TextView chip = Theme.pillButton(this, (ms / 1000) + "s",
-                    active.intervalMs == ms, v -> {
-                        active.intervalMs = ms;
-                        saveModeStyleLive(active);
-                        showTab(tab, false);
-                    });
-            chip.setTextSize(11.5f);
-            chip.setPadding(Theme.dp(this, 4), Theme.dp(this, 5),
-                    Theme.dp(this, 4), Theme.dp(this, 5));
-            refreshSeg.addView(chip, Theme.lpW(this, 1));
-        }
-        refreshTile.addView(refreshSeg);
-        LinearLayout positionTile = heroTile();
-        LinearLayout posHead = heroTileHead("target", "Position");
-        positionTile.addView(posHead);
-        LinearLayout posBody = Theme.row(this);
-        posBody.setGravity(Gravity.CENTER_VERTICAL);
-        TextView posVal = heroTileValue("L " + active.leftX + " · R " + active.x + " · Y " + active.y);
-        Theme.margins(posVal, this, 26, 3, 0, 0);
-        posBody.addView(posVal, Theme.lpW(this, 1));
-        // Mini phone with the overlay block at its right edge (image).
-        FrameLayout phone = new FrameLayout(this);
-        phone.setBackground(Theme.panel(this, Color.TRANSPARENT, 7, Theme.FAINT));
-        View block = new View(this);
-        block.setBackground(Theme.panel(this, Theme.ACCENT, 3, 0));
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
-                Theme.dp(this, 13), Theme.dp(this, 20));
-        blp.gravity = Gravity.TOP | Gravity.END;
-        blp.setMargins(0, Theme.dp(this, 4), Theme.dp(this, 3), 0);
-        phone.addView(block, blp);
-        posBody.addView(phone, new LinearLayout.LayoutParams(
-                Theme.dp(this, 26), Theme.dp(this, 44)));
-        TextView posChev = Theme.text(this, "›", 20, Theme.FAINT, false);
-        Theme.margins(posChev, this, 5, 0, 0, 0);
-        posBody.addView(posChev);
-        positionTile.addView(posBody);
-        positionTile.setOnClickListener(v -> openAdjustForMode(active));
-        hero.addView(heroTileRow(refreshTile, positionTile));
-        page.addView(hero);
-
-        // Other modes header + Auto/Manual (image position)
-        LinearLayout otherHead = Theme.row(this);
-        otherHead.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout otherTitles = Theme.col(this);
-        otherTitles.addView(Theme.text(this, "Other modes", 17, Theme.TEXT, true));
-        TextView otherSub = Theme.text(this, "Tap Adjust to customize a mode",
-                11.5f, Theme.SUB, false);
-        otherSub.setSingleLine(true);
-        otherSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        Theme.margins(otherSub, this, 0, 2, 0, 0);
-        otherTitles.addView(otherSub);
-        otherHead.addView(otherTitles, Theme.lpW(this, 1));
-        LinearLayout seg = Theme.row(this);
-        seg.setBackground(Theme.panel(this, Theme.PANEL3, 999, Theme.BORDER_SOFT));
-        seg.setPadding(Theme.dp(this, 3), Theme.dp(this, 3),
-                Theme.dp(this, 3), Theme.dp(this, 3));
-        TextView autoBtn = Theme.pillButton(this, "Auto", store.autoMode(), v -> {
-            store.putBool("auto_mode", true);
-            store.clearAutoOverride(); // releasing back to Auto
-            OverlayService.autoCheckNow(); // switch now if trigger matches
-            showTab(tab, false);
-        });
-        autoBtn.setTextSize(12.5f);
-        seg.addView(autoBtn, Theme.lpW(this, 1));
-        TextView manualBtn = Theme.pillButton(this, "Manual", !store.autoMode(), v -> {
-            store.putBool("auto_mode", false);
-            store.clearAutoOverride();
-            showTab(tab, false);
-        });
-        manualBtn.setTextSize(12.5f);
-        seg.addView(manualBtn, Theme.lpW(this, 1));
-        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
-                Theme.dp(this, 152), ViewGroup.LayoutParams.WRAP_CONTENT);
-        segLp.setMargins(Theme.dp(this, 10), 0, 0, 0);
-        otherHead.addView(seg, segLp);
-        Theme.margins(otherHead, this, 2, 0, 0, 12);
-        page.addView(otherHead);
-
-        for (Store.Mode m : store.modes) {
-            if (m.id.equals(active.id)) continue;
-            LinearLayout c = Theme.row(this);
-            c.setGravity(Gravity.CENTER_VERTICAL);
-            c.setBackground(Theme.panel(this, Theme.PANEL, 20, Theme.BORDER_SOFT));
-            c.setPadding(Theme.dp(this, 13), Theme.dp(this, 12),
-                    Theme.dp(this, 13), Theme.dp(this, 12));
-            Theme.margins(c, this, 0, 0, 0, 10);
-            FrameLayout iconBox = new FrameLayout(this);
-            iconBox.setBackground(Theme.panel(this, Theme.PANEL2, 999,
-                    Theme.withAlpha(Theme.ACCENT, 90)));
-            Theme.IconView icon = new Theme.IconView(this, modeIconKind(m), Theme.ACCENT);
-            FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(
-                    Theme.dp(this, 24), Theme.dp(this, 24));
-            ip.gravity = Gravity.CENTER;
-            iconBox.addView(icon, ip);
-            c.addView(iconBox, new LinearLayout.LayoutParams(
-                    Theme.dp(this, 48), Theme.dp(this, 48)));
-            LinearLayout titles2 = Theme.col(this);
-            Theme.margins(titles2, this, 13, 0, 6, 0);
-            TextView modeName = Theme.text(this, m.name, 16, Theme.TEXT, true);
-            modeName.setSingleLine(true);
-            modeName.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            titles2.addView(modeName);
-            TextView subView = Theme.text(this, modeDescriptor(m, b)
-                    + " · " + m.shownCount() + " labels", 11.5f, Theme.SUB, false);
-            subView.setSingleLine(true);
-            subView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            Theme.margins(subView, this, 0, 3, 0, 0);
-            titles2.addView(subView);
-            c.addView(titles2, Theme.lpW(this, 1));
-            Theme.IconView dots = new Theme.IconView(this, "dotsv", Theme.FAINT);
-            dots.setPadding(Theme.dp(this, 4), Theme.dp(this, 10),
-                    Theme.dp(this, 4), Theme.dp(this, 10));
-            dots.setOnClickListener(v -> modeMenu(v, m));
-            UiFactory.clickable(dots, m.name + " mode options");
-            dots.setForeground(UiFactory.rippleFg(this, 999));
-            c.addView(dots, new LinearLayout.LayoutParams(
-                    Theme.dp(this, 48), Theme.dp(this, 48)));
-            TextView adjust = Theme.text(this, "Adjust  ›", 13.5f, Theme.ACCENT, true);
-            adjust.setSingleLine(true);
-            adjust.setGravity(Gravity.CENTER);
-            adjust.setBackground(Theme.panel(this, Color.TRANSPARENT, 999, Theme.ACCENT));
-            adjust.setPadding(Theme.dp(this, 15), Theme.dp(this, 9),
-                    Theme.dp(this, 13), Theme.dp(this, 9));
-            adjust.setOnClickListener(v -> openAdjustForMode(m));
-            UiFactory.clickable(adjust, "Adjust " + m.name);
-            adjust.setBackground(UiFactory.rippleBg(this,
-                    Color.TRANSPARENT, 999, Theme.ACCENT));
-            c.addView(adjust);
-            c.setOnClickListener(v -> selectModeManually(m));
-            UiFactory.clickable(c, m.name + " mode");
-            c.setForeground(UiFactory.rippleFg(this, 20));
-            page.addView(c);
-        }
-        // Add mode dashed row (image); no duplicate FAB on Modes.
-        LinearLayout addRow = Theme.row(this);
-        addRow.setGravity(Gravity.CENTER);
-        android.graphics.drawable.GradientDrawable addBg =
-                Theme.panel(this, Color.TRANSPARENT, 20, Theme.FAINT);
-        addBg.setStroke(Math.max(1, Theme.dp(this, 1)), Theme.FAINT,
-                Theme.dp(this, 5), Theme.dp(this, 4));
-        addRow.setBackground(addBg);
-        addRow.setPadding(Theme.dp(this, 14), Theme.dp(this, 15),
-                Theme.dp(this, 14), Theme.dp(this, 15));
-        FrameLayout plusBox = new FrameLayout(this);
-        plusBox.setBackground(Theme.panel(this, Color.TRANSPARENT, 999, Theme.ACCENT));
-        Theme.IconView plus = new Theme.IconView(this, "plus", Theme.ACCENT);
-        FrameLayout.LayoutParams pip = new FrameLayout.LayoutParams(
-                Theme.dp(this, 17), Theme.dp(this, 17));
-        pip.gravity = Gravity.CENTER;
-        plusBox.addView(plus, pip);
-        addRow.addView(plusBox, new LinearLayout.LayoutParams(
-                Theme.dp(this, 34), Theme.dp(this, 34)));
-        TextView addLabel = Theme.text(this, "Add mode", 15, Theme.TEXT, true);
-        Theme.margins(addLabel, this, 12, 0, 12, 0);
-        addRow.addView(addLabel);
-        TextView addSub = Theme.text(this, "Create a new profile", 12.5f, Theme.SUB, false);
-        addSub.setSingleLine(true);
-        addRow.addView(addSub);
-        addRow.setOnClickListener(v -> addModeDialog());
-        UiFactory.clickable(addRow, "Add mode");
-        addRow.setForeground(UiFactory.rippleFg(this, 20));
-        LinearLayout.LayoutParams addLp = Theme.full();
-        addLp.setMargins(0, Theme.dp(this, 2), 0, Theme.dp(this, 10));
-        page.addView(addRow, addLp);
-    }
-    void modeMenu(View anchor, Store.Mode m) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add("Use");
-        menu.getMenu().add("Labels");
-        menu.getMenu().add("Adjust");
-        menu.getMenu().add("Rename");
-        menu.getMenu().add("Copy");
-        if ("custom".equals(m.type)) {
-            menu.getMenu().add("Trigger");
-            menu.getMenu().add("Delete");
-        }
-        menu.setOnMenuItemClickListener(item -> {
-            String t = item.getTitle().toString();
-            switch (t) {
-                case "Use":
-                    selectModeManually(m); break;
-                case "Labels":
-                    editModeId = m.id; // portrait: chip/row select never rotates
-                    showTab("labels", true); break;
-                case "Adjust":
-                    openAdjustForMode(m); break;
-                case "Rename": renameMode(m); break;
-                case "Copy": {
-                    Store.Mode copy = m.copy("custom" + System.currentTimeMillis(), m.name + " copy");
-                    store.modes.add(copy); store.saveModes(); showTab(tab, false); break; }
-                case "Trigger": chooseTrigger(m); break;
-                case "Delete":
-                    store.modes.remove(m);
-                    if (m.id.equals(store.currentModeId())) store.setCurrentMode("normal");
-                    store.saveModes(); OverlayService.modeChangedNow();
-                    showTab(tab, false); break;
-            }
-            return true;
-        });
-        menu.show();
     }
     LinearLayout.LayoutParams actLp() {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
@@ -2302,52 +1890,6 @@ public class MainActivity extends Activity
     TextView actionBtn(String label, View.OnClickListener click) {
         return Theme.smallButton(this, label, click);
     }
-    void renameMode(Store.Mode m) {
-        EditText input = new EditText(this);
-        input.setText(m.name); input.setSelection(m.name.length());
-        new AlertDialog.Builder(this).setTitle("Rename mode").setView(input)
-                .setPositiveButton("Save", (d, w) -> {
-                    String name = input.getText().toString().trim();
-                    if (!name.isEmpty()) { m.name = name; store.saveModes(); showTab(tab, false); }
-                }).setNegativeButton("Cancel", null).show();
-    }
-    void addModeDialog() {
-        String[] options = {"From scratch", "Copy current mode"};
-        new AlertDialog.Builder(this).setTitle("Add mode").setItems(options, (d, which) -> {
-            Store.Mode m;
-            if (which == 1) {
-                m = store.currentMode().copy("custom" + System.currentTimeMillis(), "New mode");
-            } else {
-                m = new Store.Mode();
-                m.id = "custom" + System.currentTimeMillis(); m.name = "New mode"; m.type = "custom";
-                m.labels = new ArrayList<>(Arrays.asList("batt_pct", "batt_temp", "time"));
-            }
-            store.modes.add(m); store.saveModes();
-            renameMode(m);
-            showTab(tab, false);
-        }).show();
-    }
-    void chooseTrigger(Store.Mode m) {
-        String[] triggers = {"manual", "app", "landscape", "portrait", "charger",
-                "battery_below", "battery_above"};
-        String[] labels = {"Manual only", "Selected app opens", "Landscape", "Portrait",
-                "Charger connected", "Battery below %", "Battery above %"};
-        new AlertDialog.Builder(this).setTitle("Trigger for " + m.name)
-                .setItems(labels, (d, which) -> {
-                    m.trigger = triggers[which];
-                    if ("app".equals(m.trigger) || m.trigger.startsWith("battery")) {
-                        EditText input = new EditText(this);
-                        input.setHint("app".equals(m.trigger) ? "Package name" : "Percent");
-                        input.setText(m.triggerValue);
-                        new AlertDialog.Builder(this).setTitle(labels[which]).setView(input)
-                                .setPositiveButton("Save", (dd, w) -> {
-                                    m.triggerValue = input.getText().toString().trim();
-                                    store.saveModes(); showTab(tab, false);
-                                }).setNegativeButton("Cancel", null).show();
-                    } else { store.saveModes(); showTab(tab, false); }
-                }).show();
-    }
-
     // ================= LABELS (adjust + editor) =================
     Store.Mode editMode() {
         for (Store.Mode m : store.modes) if (m.id.equals(editModeId)) return m;

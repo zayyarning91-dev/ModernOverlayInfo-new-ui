@@ -133,4 +133,79 @@
     <string name="settings_reset_message">Modes, labels, positions and preferences return to defaults.</string>
     <string name="settings_reset_export_first">Export first</string>
     <string name="settings_reset_confirm">Reset</string>
+
+    <!-- Modes screen (New UI redesign). Wording kept from the
+         pre-redesign Modes page where it existed; trigger words
+         and the why-active line are new (Phase 1 section 3). -->
+    <string name="modes_title">Modes</string>
+    <string name="modes_auto_switching">Auto switching</string>
+    <string name="modes_overlay">Overlay</string>
+    <string name="modes_active">Active</string>
+    <plurals name="modes_label_count">
+        <item quantity="one">%1$d label</item>
+        <item quantity="other">%1$d labels</item>
+    </plurals>
+    <string name="modes_card_desc" formatted="false">%1$s mode, %2$s, %3$s</string>
+    <string name="modes_card_active_suffix">, active</string>
+    <string name="modes_menu_desc" formatted="false">%1$s mode options</string>
+
+    <!-- Why-active line: derived from auto/override/trigger
+         state only, never an invented reason. -->
+    <string name="modes_why_manual" formatted="false">%1$s is active: Manual</string>
+    <string name="modes_why_override" formatted="false">%1$s is active: Manual override until %2$s</string>
+    <string name="modes_why_no_trigger" formatted="false">%1$s is active: no trigger matched</string>
+    <string name="modes_why_sideways" formatted="false">%1$s is active: phone is sideways</string>
+    <string name="modes_why_plugged" formatted="false">%1$s is active: plugged in</string>
+    <string name="modes_why_trigger" formatted="false">%1$s is active: %2$s</string>
+    <string name="modes_why_auto" formatted="false">%1$s is active: Auto</string>
+
+    <!-- Trigger in plain words -->
+    <string name="modes_trigger_fallback">Fallback · applies by default</string>
+    <string name="modes_trigger_sideways">When phone is sideways</string>
+    <string name="modes_trigger_plugged">When plugged in</string>
+    <string name="modes_trigger_game">When a game app is open</string>
+    <string name="modes_trigger_manual">Manual only</string>
+    <string name="modes_trigger_app" formatted="false">When %1$s is open</string>
+    <string name="modes_trigger_app_unset">When a selected app is open</string>
+    <string name="modes_trigger_upright">When phone is upright</string>
+    <string name="modes_trigger_below">Battery below %1$s%%</string>
+    <string name="modes_trigger_above">Battery above %1$s%%</string>
+    <string name="modes_trigger_below_unset">Battery below — no percent set</string>
+    <string name="modes_trigger_above_unset">Battery above — no percent set</string>
+
+    <!-- Card menu / dialogs -->
+    <string name="modes_menu_edit_overlay">Edit overlay</string>
+    <string name="modes_menu_rename">Rename</string>
+    <string name="modes_menu_duplicate">Duplicate</string>
+    <string name="modes_menu_change_trigger">Change trigger</string>
+    <string name="modes_menu_delete">Delete</string>
+    <string name="modes_rename_title">Rename mode</string>
+    <string name="modes_name_empty_error">Enter a name</string>
+    <string name="modes_copy_name" formatted="false">%1$s copy</string>
+    <string name="modes_delete_title" formatted="false">Delete %1$s?</string>
+    <string name="modes_delete_message">This mode, its labels and its style settings will be deleted.</string>
+    <string name="modes_deleted" formatted="false">%1$s deleted</string>
+    <string name="modes_undo">Undo</string>
+    <string name="modes_dismiss">Dismiss</string>
+
+    <!-- Add mode -->
+    <string name="modes_add">Add mode</string>
+    <string name="modes_add_sub">Create a new profile</string>
+    <string name="modes_add_scratch">From scratch</string>
+    <string name="modes_add_copy_current">Copy current mode</string>
+    <string name="modes_new_mode">New mode</string>
+
+    <!-- Trigger dialog (option wording kept from before) -->
+    <string name="modes_trigger_title" formatted="false">Trigger for %1$s</string>
+    <string name="modes_trigger_opt_manual">Manual only</string>
+    <string name="modes_trigger_opt_app">Selected app opens</string>
+    <string name="modes_trigger_opt_landscape">Landscape</string>
+    <string name="modes_trigger_opt_portrait">Portrait</string>
+    <string name="modes_trigger_opt_charger">Charger connected</string>
+    <string name="modes_trigger_opt_below">Battery below %</string>
+    <string name="modes_trigger_opt_above">Battery above %</string>
+    <string name="modes_package_hint">Package name</string>
+    <string name="modes_percent_hint">Percent</string>
+    <string name="modes_percent_error">Enter a percent from 1 to 100</string>
+    <string name="modes_package_error">Enter a package name, like com.example.app</string>
 </resources>

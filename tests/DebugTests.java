@@ -2822,11 +2822,17 @@ public class DebugTests {
                     tile193.contains("requestListeningState")
                     &&tile193.contains("com.modern.overlayinfo.newui.OverlayTileService")
                     &&main193.contains("OverlayTileService.requestUpdate(this)"));
+                String modes193=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/ModesScreen.java")),"UTF-8");
                 ok("qs toggle refreshes open home/modes switch",
                     main193.contains("Store.OVERLAY_KEY.equals(key)")
                     &&main193.contains("refreshOverlayToggles")
                     &&main193.contains("homeOverlayToggle = ovToggle")
-                    &&main193.contains("modesOverlayToggle = ovToggle"));
+                    // Modes switch moved to ModesScreen; host
+                    // delegates the QS/prefs refresh to it.
+                    &&main193.contains("modesScreen.refreshOverlayToggle()")
+                    &&modes193.contains("overlayToggle = Theme.toggle")
+                    &&modes193.contains("void refreshOverlayToggle()"));
                 ok("overlay off/permission revoked removes labels",
                     svc193.contains("hideOverlay(); // OFF or permission revoked: no labels")
                     &&svc193.contains("if (!chargeOnly && Settings.canDrawOverlays(this)) {")
@@ -2857,17 +2863,19 @@ public class DebugTests {
                     &&svc194.indexOf("rebuildOverlay(b, cm);")
                         <svc194.indexOf("metrics.ensurePreciseNow(cm, b);")
                     &&met194.contains("void ensurePreciseNow"));
-                ok("manual pick applies before page rebuild",
-                    main194.indexOf("OverlayService.modeChangedNow();\n        showTab(tab, false);")
+                ok("manual pick applies before page refresh",
+                    main194.indexOf("OverlayService.modeChangedNow();\n        if (!refreshModesInPlace()) showTab(tab, false);")
                         >main194.indexOf("void selectModeManually"));
                 ok("auto check loop decoupled from interval",
                     svc194.contains("autoCheckLoop")
                     &&svc194.contains("BackgroundCpu.autoCheckDelayMs")
                     &&svc194.contains("onConfigurationChanged")
                     &&svc194.contains("private boolean autoSwitch(Battery b)"));
+                String modes194=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/ModesScreen.java")),"UTF-8");
                 ok("all mode paths instant",
-                    main194.split("OverlayService.modeChangedNow()").length-1>=5
-                    &&main194.contains("OverlayService.autoCheckNow()")
+                    (main194+modes194).split("OverlayService.modeChangedNow()").length-1>=5
+                    &&modes194.contains("OverlayService.autoCheckNow()")
                     &&svc194.contains("hidePrompt(); applyModeNow();"));
             } catch (Exception e) { ok("v194 source readable",false); }
         }
@@ -4055,6 +4063,118 @@ public class DebugTests {
                     setSrc.contains("settings_reset_export_first")
                     &&setSrc.contains("host.exportSettings()"));
             } catch (Exception e) { ok("settings redesign source readable "+e,false); }
+        }
+        // ---- New UI Modes redesign (Phase 1 section 3) ----
+        {
+            // Why-active derivation: only proven reasons claimed.
+            eq("why manual when auto off",ModesScreen.whyReason(
+                false,false,"normal",false,false,false,false),
+                ModesScreen.WHY_MANUAL);
+            eq("why override",ModesScreen.whyReason(
+                true,true,"gaming",false,false,false,false),
+                ModesScreen.WHY_OVERRIDE);
+            eq("why no trigger",ModesScreen.whyReason(
+                true,false,"normal",false,true,false,false),
+                ModesScreen.WHY_NO_TRIGGER);
+            eq("why sideways",ModesScreen.whyReason(
+                true,false,"landscape",true,false,false,true),
+                ModesScreen.WHY_SIDEWAYS);
+            eq("why plugged",ModesScreen.whyReason(
+                true,false,"charging",false,true,false,false),
+                ModesScreen.WHY_PLUGGED);
+            eq("why custom trigger",ModesScreen.whyReason(
+                true,false,"custom",false,false,true,true),
+                ModesScreen.WHY_CUSTOM_TRIGGER);
+            // Unprovable cases stay plain Auto, never invented:
+            // gaming (foreground is this app), normal while a
+            // checkable trigger matches, stale landscape/charging.
+            eq("why gaming plain auto",ModesScreen.whyReason(
+                true,false,"gaming",false,false,false,false),
+                ModesScreen.WHY_AUTO);
+            eq("why normal trigger matched plain auto",
+                ModesScreen.whyReason(
+                true,false,"normal",true,false,false,true),
+                ModesScreen.WHY_AUTO);
+            eq("why stale landscape plain auto",ModesScreen.whyReason(
+                true,false,"landscape",false,false,false,false),
+                ModesScreen.WHY_AUTO);
+            eq("why stale charging plain auto",ModesScreen.whyReason(
+                true,false,"charging",false,false,false,false),
+                ModesScreen.WHY_AUTO);
+            // Trigger value validation (no silent ignore).
+            eq("percent ok",ModesScreen.parsePercent("20"),20);
+            eq("percent bounds",ModesScreen.parsePercent("1"),1);
+            eq("percent 100",ModesScreen.parsePercent("100"),100);
+            eq("percent zero invalid",ModesScreen.parsePercent("0"),-1);
+            eq("percent over invalid",ModesScreen.parsePercent("101"),-1);
+            eq("percent text invalid",ModesScreen.parsePercent("abc"),-1);
+            eq("percent empty invalid",ModesScreen.parsePercent(""),-1);
+            ok("package ok",ModesScreen.validPackage("com.example.app"));
+            ok("package empty invalid",!ModesScreen.validPackage(""));
+            ok("package no dot invalid",!ModesScreen.validPackage("example"));
+            ok("package space invalid",
+                !ModesScreen.validPackage("com.example app"));
+            ok("package trailing dot invalid",
+                !ModesScreen.validPackage("com.example."));
+            try {
+                String modesSrc=java.nio.file.Files.readString(
+                    java.nio.file.Path.of(
+                    "app/src/main/java/com/modern/overlayinfo/newui/ModesScreen.java"));
+                String mainModes=java.nio.file.Files.readString(
+                    java.nio.file.Path.of(
+                    "app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java"));
+                String stringsModes=java.nio.file.Files.readString(
+                    java.nio.file.Path.of(
+                    "app/src/main/res/values/strings.xml"));
+                // Approved removals: hero style tiles, back circle,
+                // Auto/Manual segmented, descriptor marketing text.
+                ok("modes hero tiles gone",
+                    !modesSrc.contains("heroTile")
+                    &&!mainModes.contains("modeDescriptor")
+                    &&!mainModes.contains("Personalize how your display feels")
+                    &&!modesSrc.contains("Personalize"));
+                ok("modes segmented gone auto switch kept",
+                    !modesSrc.contains("pillButton")
+                    &&modesSrc.contains("store.putBool(\"auto_mode\", on)")
+                    &&modesSrc.contains("store.clearAutoOverride()")
+                    &&modesSrc.contains("OverlayService.autoCheckNow()"));
+                ok("modes back circle gone",
+                    !modesSrc.contains("Back to Home"));
+                // Every mode incl. active gets a card, stable order.
+                ok("modes card per mode incl active",
+                    modesSrc.contains("for (Store.Mode m : store.modes)")
+                    &&!modesSrc.contains("if (m.id.equals(active.id)) continue")
+                    &&modesSrc.contains("R.string.modes_active"));
+                // Delete: confirm + undo snapshot restore.
+                ok("modes delete confirm undo",
+                    modesSrc.contains("modes_delete_title")
+                    &&modesSrc.contains("m.toJson().toString()")
+                    &&modesSrc.contains("Store.Mode.fromJson(")
+                    &&modesSrc.contains("modes_undo"));
+                // Built-ins: no delete / trigger edit in menu.
+                ok("modes menu custom only delete trigger",
+                    modesSrc.contains("boolean custom = \"custom\".equals(m.type)")
+                    &&modesSrc.indexOf("if (custom)")
+                        <modesSrc.indexOf("modes_menu_delete"));
+                // Validation errors inline, dialog stays open.
+                ok("modes validation inline",
+                    modesSrc.contains("modes_name_empty_error")
+                    &&modesSrc.contains("modes_percent_error")
+                    &&modesSrc.contains("modes_package_error")
+                    &&modesSrc.contains("input.setError"));
+                // In-place refresh, no timer rebuild on Modes.
+                ok("modes refresh in place no timer",
+                    modesSrc.contains("void refreshInPlace()")
+                    &&mainModes.contains("modesScreen.refreshInPlace()")
+                    &&!modesSrc.contains("postDelayed(refresher")
+                    &&modesSrc.contains("handler.removeCallbacks(undoTimeout)"));
+                ok("modes strings extracted",
+                    stringsModes.contains("modes_auto_switching")
+                    &&stringsModes.contains("modes_why_no_trigger")
+                    &&stringsModes.contains("modes_trigger_sideways"));
+            } catch (Exception e) {
+                ok("modes redesign source readable "+e,false);
+            }
         }
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
