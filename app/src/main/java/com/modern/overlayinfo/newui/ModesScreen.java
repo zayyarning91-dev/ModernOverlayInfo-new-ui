@@ -43,8 +43,7 @@ import java.util.Map;
  * state; the Overlay switch lives in the same top card. The old
  * hero style tiles are gone from here: per-mode font/opacity/
  * outline/shadow/interval/position fields and keys are unchanged
- * and move to Overlay Position &amp; style (the Adjust sheet on
- * the Labels tab still edits them meanwhile). No live tick is
+ * and live in Overlay Position &amp; style. No live tick is
  * added: refresh is foreground-only, in place, on resume and on
  * current_mode changes, so scroll and focus survive.
  */
@@ -60,7 +59,7 @@ final class ModesScreen {
         /** Overlay ON/OFF with permission handling, synced with
          *  Home and the QS tile. */
         void setOverlay(boolean on);
-        /** Go to the Labels tab editing this mode. */
+        /** Go to the Overlay tab editing this mode. */
         void editModeOverlay(Store.Mode m);
     }
 

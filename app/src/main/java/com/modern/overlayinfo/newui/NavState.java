@@ -5,11 +5,13 @@ package com.modern.overlayinfo.newui;
  *  process/activity recreation returns to the same section (e.g.
  *  Lyrics Providers) instead of forcing the user to reopen it. */
 final class NavState {
-    static final String[] TABS = {"home", "modes", "labels", "settings"};
+    static final String[] TABS = {"home", "overlay", "modes", "settings"};
     static final String[] SUBPAGES = {"debug", "whatsnew", "charger",
             "lyrics", "broadcast"};
 
     static String sanitizeTab(String tab) {
+        // The Labels tab was renamed Overlay; saved nav migrates.
+        if ("labels".equals(tab)) return "overlay";
         if (tab != null) for (String t : TABS) if (t.equals(tab)) return t;
         return "home";
     }

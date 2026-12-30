@@ -458,18 +458,21 @@ public class DebugTests {
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
             String main=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
+            // Sheet sample moved to LabelSheet (Overlay redesign).
+            String sheet=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/LabelSheet.java")),"UTF-8");
             ok("bounce one visual path",animFx.contains("applyBounce(tv, p)")
                 &&animFx.contains("applyBounce(tv, f)")
                 &&animFx.contains("centrePivot(tv)")
                 &&!animFx.contains("bounceValueScale"));
             ok("bounce interpolator overlay+sheet",
                 svc.contains("new android.view.animation.BounceInterpolator()")
-                &&main.contains("new android.view.animation.BounceInterpolator()")
+                &&sheet.contains("new android.view.animation.BounceInterpolator()")
                 &&!svc.contains("LinearInterpolator()")
-                &&!main.contains("LinearInterpolator()"));
+                &&!sheet.contains("LinearInterpolator()"));
             ok("bounce debug log",svc.contains("bounce start ")
                 &&svc.contains("scale=0.55->1 alpha=0.35->1 duration=")
-                &&main.contains("origin=preview-sheet"));
+                &&sheet.contains("origin=preview-sheet"));
             ok("style keeps animators",!svc.contains("w.valueAnim.cancel(); w.valueAnim = null; w.valueAnimType = null; }\n                resetTransform"));
         } catch (Exception e) { ok("bounce source readable "+e,false); }
         // Opacity single-alpha: 100 = exactly full bright.
@@ -1124,9 +1127,18 @@ public class DebugTests {
             ok("manual insets black root",mainSrc.contains("root.setBackgroundColor(Color.BLACK)")
                 &&mainSrc.contains("setDecorFitsSystemWindows(false)")
                 &&mainSrc.contains("shellPadding"));
-            ok("lyrics page + center editor",mainSrc.contains("Lyrics Providers")
-                &&mainSrc.contains("Center group")
-                &&mainSrc.contains("\"To C\""));
+            // Changed behaviour (Overlay redesign): the To L/C/R
+            // cycle pill is gone; group moves to the label sheet
+            // segmented control, lyrics allowed in any group.
+            String overlaySrc=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayScreen.java")),"UTF-8");
+            String sheetSrc=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/LabelSheet.java")),"UTF-8");
+            ok("lyrics page + overlay group editor",mainSrc.contains("Lyrics Providers")
+                &&sheetSrc.contains("overlay_sheet_group")
+                &&sheetSrc.contains("moveToGroup(id, gg)")
+                &&!overlaySrc.contains("\"To C\"")
+                &&!sheetSrc.contains("\"To C\""));
             ok("manifest internet+listener",manifest.contains("android.permission.INTERNET")
                 &&manifest.contains("LyricsListenerService")
                 &&manifest.contains("BIND_NOTIFICATION_LISTENER_SERVICE"));
@@ -1394,10 +1406,13 @@ public class DebugTests {
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
             String store3=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Store.java")),"UTF-8");
+            String sheet3=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/LabelSheet.java")),"UTF-8");
             ok("outline gravity offset wired",otv.contains("verticalOffsetPx(layout)")
                 &&otv.contains("getLineBaseline(line)"));
-            ok("time format picker wired",main3.contains("TIME FORMAT")
-                &&main3.contains("setTimeFormat"));
+            // Picker moved to LabelSheet Time format section.
+            ok("time format picker wired",sheet3.contains("overlay_sheet_time_format")
+                &&sheet3.contains("setTimeFormat"));
             ok("time format exported",
                 SettingsSchema.BY_KEY.get("time_format").exportable
                 &&SettingsSchema.EXPORT_VERSION==23);
@@ -1746,8 +1761,13 @@ public class DebugTests {
                 &&svc7.contains("wm == null")&&svc7.contains("hasVibrator()")
                 &&svc7.contains("stopAlertRingtone()")
                 &&main7.contains("stopPreviewRingtone()"));
-            ok("dialogs dismissed onDestroy",main7.contains("adjustDialog.dismiss()")
-                &&main7.contains("diagDialog.dismiss()"));
+            // Adjust dialog replaced by Position segment; the
+            // label sheet dialog is dismissed via dispose.
+            String sheet7=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/LabelSheet.java")),"UTF-8");
+            ok("dialogs dismissed onDestroy",main7.contains("disposeOverlayScreen()")
+                &&main7.contains("diagDialog.dismiss()")
+                &&sheet7.contains("dialog.dismiss()"));
             ok("auto mode logged",svc7.contains("DebugLog.log(\"MODE\", \"switch \"")
                 &&svc7.contains("override cleared")&&svc7.contains("RANK_GAMING"));
         } catch (Exception e) { ok("phase1 source readable",false); }
@@ -2751,10 +2771,19 @@ public class DebugTests {
                 ok("toggle clickable tap fix",theme191.contains("setClickable(true)"));
                 ok("compact pill inset bg",theme191.contains("UiFactory.compactBg")
                     &&ui191.contains("InsetDrawable"));
-                ok("labels move compact + delegate",
-                    main191.contains("compactBg(this, Theme.PANEL2, 999, 0, 3, 9)")
-                    &&main191.contains("UiFactory.expandTouch(row, animBtn, 48, 48)")
-                    &&main191.contains("UiFactory.expandTouch(row, dotBox, 48, 48)"));
+                // Changed behaviour (Overlay redesign): row is
+                // handle + name/value + switch only; the compact
+                // move pill and overlapping expanded targets for
+                // the animation/colour buttons are gone, handle
+                // is a real 48dp target.
+                String overlay191=new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/OverlayScreen.java")),"UTF-8");
+                ok("overlay row handle+switch only",
+                    overlay191.contains("attachDragSort(list, row, handleBox, group)")
+                    &&overlay191.contains("UiFactory.MIN_TOUCH_DP")
+                    &&!overlay191.contains("expandTouch")
+                    &&!overlay191.contains("animBtn")
+                    &&!overlay191.contains("dotBox"));
                 String set191=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/SettingsScreen.java")),"UTF-8");
             ok("lyrics row whole tap",set191.contains("r.setOnClickListener(v -> sw.toggle())"));
@@ -3656,11 +3685,15 @@ public class DebugTests {
                 String storeSrc = java.nio.file.Files.readString(
                     java.nio.file.Path.of(
                     "app/src/main/java/com/modern/overlayinfo/newui/Store.java"));
+                String sheetSrc2 = java.nio.file.Files.readString(
+                    java.nio.file.Path.of(
+                    "app/src/main/java/com/modern/overlayinfo/newui/LabelSheet.java"));
                 ok("v1113 refresh+profile wired",
                     metricsSrc.contains("valueRefreshed")
                     && metricsSrc.contains("label:")
                     && storeSrc.contains("labelRefresh")
-                    && main.contains("RECOMPUTE THIS LABEL EVERY")
+                    && sheetSrc2.contains("overlay_sheet_update_rate")
+                    && sheetSrc2.contains("setLabelRefreshMs")
                     && main.contains("CPU profile by function")
                     && svc.contains("profileEnd(\"tick\"")
                     && svc.contains("profileEnd(\"broadcast\"")
@@ -4174,6 +4207,98 @@ public class DebugTests {
                     &&stringsModes.contains("modes_trigger_sideways"));
             } catch (Exception e) {
                 ok("modes redesign source readable "+e,false);
+            }
+        }
+        // ---- Overlay tab redesign (Labels + Position & style) ----
+        {
+            // Nav rename + migration, order Home/Overlay/Modes/Settings.
+            eq("nav labels migrates overlay",NavState.sanitizeTab("labels"),"overlay");
+            eq("nav overlay tab",NavState.sanitizeTab("overlay"),"overlay");
+            ok("nav tab order",java.util.Arrays.equals(NavState.TABS,
+                new String[]{"home","overlay","modes","settings"}));
+            eq("nav decode legacy labels",NavState.decode("labels||120")[0],"overlay");
+            try {
+                String ov=java.nio.file.Files.readString(java.nio.file.Path.of(
+                    "app/src/main/java/com/modern/overlayinfo/newui/OverlayScreen.java"));
+                String sh=java.nio.file.Files.readString(java.nio.file.Path.of(
+                    "app/src/main/java/com/modern/overlayinfo/newui/LabelSheet.java"));
+                String mn=java.nio.file.Files.readString(java.nio.file.Path.of(
+                    "app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java"));
+                String st=java.nio.file.Files.readString(java.nio.file.Path.of(
+                    "app/src/main/res/values/strings.xml"));
+                // FAB + Adjust sheet gone; segments replace them.
+                ok("overlay fab+adjust sheet gone",
+                    !mn.contains("buildFab")&&!mn.contains("showAdjustSheet")
+                    &&!ov.contains("showAdjustSheet")
+                    &&ov.contains("SEG_POSITION")&&ov.contains("SEG_LABELS"));
+                // Pinned preview, dark/light preview-only, banner.
+                ok("overlay pinned preview",
+                    ov.contains("overlay_live_preview")
+                    &&ov.contains("setPreviewLight")
+                    &&ov.contains("overlay_editing_banner")
+                    &&ov.contains("screenHeightDp < 600"));
+                // Filters + categories + needs, search empty state.
+                ok("overlay filters",
+                    ov.contains("FILTER_ON")&&ov.contains("FILTER_ALL")
+                    &&ov.contains("FILTER_NEEDS")
+                    &&ov.contains("Labels.SYS")&&ov.contains("Labels.MEDIA")
+                    &&ov.contains("overlay_category_on")
+                    &&ov.contains("overlay_no_match")
+                    &&ov.contains("overlay_clear_search"));
+                // Precise row: Access button, no silent Shizuku flow.
+                ok("overlay precise access row",
+                    ov.contains("overlay_access_desc")
+                    &&ov.contains("host.openAccessSettings()")
+                    &&!ov.contains("shizukuTap")
+                    &&sh.contains("accessBanner()"));
+                // Bottom cards synced, sub-pages open.
+                ok("overlay master cards",
+                    ov.contains("masterCard(true)")&&ov.contains("masterCard(false)")
+                    &&ov.contains("Lyrics.setMasterOn")
+                    &&ov.contains("Broadcast.setMasterOn")
+                    &&mn.contains("overlayScreen.refreshMasterCards()"));
+                // Copy/reset confirm + undo; custom reset defined.
+                ok("overlay copy reset confirm undo",
+                    ov.contains("overlay_copy_labels_confirm")
+                    &&ov.contains("overlay_reset_labels_custom_msg")
+                    &&ov.contains("snapshotForUndo")
+                    &&ov.contains("showUndoBar()")
+                    &&ov.contains("overlay_undo"));
+                // Sheet sections all present, scope labelled.
+                ok("label sheet sections",
+                    sh.contains("colourSection()")&&sh.contains("showWhenSection()")
+                    &&sh.contains("animationSection()")&&sh.contains("updateRateSection()")
+                    &&sh.contains("timeFormatSection()")
+                    &&sh.contains("overlay_sheet_all_modes")
+                    &&sh.contains("overlay_sheet_group_sub"));
+                // Position fields: draggable edits edit mode, all sliders.
+                ok("overlay position fields",
+                    ov.contains("overlay_drag_on_screen")
+                    &&ov.contains("m.draggable = on")
+                    &&ov.contains("overlay_text_size")
+                    &&ov.contains("overlay_letter_spacing")
+                    &&ov.contains("overlay_update_interval")
+                    &&ov.contains("overlay_outline_strength")
+                    &&ov.contains("overlay_shadow_strength")
+                    &&ov.contains("attachHoldRepeat")
+                    &&ov.contains("typePosition(isX)"));
+                // Landscape adjust only in Position+Landscape.
+                ok("overlay landscape adjust gating",
+                    ov.contains("syncLandscapeAdjust()")
+                    &&ov.contains("state.segment == SEG_POSITION")
+                    &&mn.contains("landscape_adjust_prev")
+                    &&mn.contains("overlayScreen.onBackPressed()"));
+                // Live in place, no timer rebuild; dispose clears refs.
+                ok("overlay live in place dispose",
+                    ov.contains("void refreshLive()")
+                    &&ov.contains("handler.removeCallbacks(undoTimeout)")
+                    &&sh.contains("void dispose()")
+                    &&!ov.contains("static")||ov.contains("static final int SEG_LABELS"));
+                ok("overlay strings extracted",
+                    st.contains("overlay_title")&&st.contains("overlay_segment_position")
+                    &&st.contains("overlay_sheet_show_when"));
+            } catch (Exception e) {
+                ok("overlay redesign source readable "+e,false);
             }
         }
         System.out.println("RESULT pass="+pass+" fail="+fail);

@@ -208,4 +208,170 @@
     <string name="modes_percent_hint">Percent</string>
     <string name="modes_percent_error">Enter a percent from 1 to 100</string>
     <string name="modes_package_error">Enter a package name, like com.example.app</string>
+    <!-- Overlay tab (Labels + Position &amp; style + label sheet).
+         Wording is the pre-redesign wording unless Phase 1 renamed
+         it. Label names/categories, animation/visibility/refresh/
+         time-format option labels stay in their catalogue classes. -->
+    <string name="overlay_title">Overlay</string>
+    <string name="overlay_tab">Overlay tab</string>
+    <string name="overlay_more">More overlay actions</string>
+    <string name="overlay_live_preview">Live preview</string>
+    <string name="overlay_preview_pinned">Pinned · Updates in real time</string>
+    <string name="overlay_preview_dark">Dark</string>
+    <string name="overlay_preview_light">Light</string>
+    <string name="overlay_preview_dark_desc">Dark preview background</string>
+    <string name="overlay_preview_light_desc">Light preview background</string>
+    <string name="overlay_no_visible_labels">(no visible labels)</string>
+    <string name="overlay_editing_banner" formatted="false">Editing %1$s — overlay shows %2$s</string>
+    <string name="overlay_segment_labels">Labels</string>
+    <string name="overlay_segment_position">Position &amp; style</string>
+    <string name="overlay_search_hint" formatted="false">Search %1$d labels</string>
+    <string name="overlay_filter_on">On</string>
+    <string name="overlay_filter_all">All</string>
+    <string name="overlay_filter_needs">Needs root/Shizuku</string>
+    <string name="overlay_group_left">Left</string>
+    <string name="overlay_group_center">Center</string>
+    <string name="overlay_group_right">Right</string>
+    <string name="overlay_group_count" formatted="false">%1$d labels</string>
+    <string name="overlay_no_labels_in_group" formatted="false">No labels in %1$s group</string>
+    <string name="overlay_no_group_match" formatted="false">No %1$s group labels match</string>
+    <string name="overlay_category_on" formatted="false">%1$d on</string>
+    <string name="overlay_category_desc" formatted="false">%1$s, %2$d on</string>
+    <string name="overlay_access">Access</string>
+    <string name="overlay_access_desc">Open Settings access setup</string>
+    <string name="overlay_needs_shizuku_root">Requires Shizuku/Root</string>
+    <string name="overlay_shizuku_off_root">Shizuku off · Root not granted</string>
+    <string name="overlay_access_granted">Access granted</string>
+    <string name="overlay_reading" formatted="false">Reading… (%1$s)</string>
+    <string name="overlay_hidden_network">hidden &lt;30KB/s</string>
+    <string name="overlay_no_match" formatted="false">No labels match \'%1$s\'</string>
+    <string name="overlay_clear_search">Clear search</string>
+    <string name="overlay_row_desc" formatted="false">%1$s, %2$s. Tap for label settings.</string>
+    <string name="overlay_switch_desc" formatted="false">%1$s label</string>
+    <string name="overlay_drag_desc" formatted="false">%1$s, position %2$d of %3$d in %4$s group. Drag to reorder.</string>
+    <string name="overlay_move_up">Move up</string>
+    <string name="overlay_move_down">Move down</string>
+    <string name="overlay_lyrics_card">Lyrics</string>
+    <string name="overlay_broadcast_card">Broadcast Feed</string>
+    <string name="overlay_card_desc" formatted="false">%1$s settings</string>
+    <string name="overlay_copy_labels_menu">Copy labels from mode…</string>
+    <string name="overlay_reset_labels_menu">Reset labels…</string>
+    <string name="overlay_copy_style_menu">Copy style from mode…</string>
+    <string name="overlay_reset_mode_menu">Reset this mode…</string>
+    <string name="overlay_copy_labels_title">Copy labels from</string>
+    <string name="overlay_copy_style_title">Copy style from</string>
+    <string name="overlay_copy_labels_confirm" formatted="false">Copy labels from %1$s?</string>
+    <string name="overlay_copy_labels_confirm_msg" formatted="false">This replaces the label selection, order and groups of %1$s. Colour, animation, visibility and update-rate settings are not changed.</string>
+    <string name="overlay_copy_style_confirm" formatted="false">Copy style from %1$s?</string>
+    <string name="overlay_copy_style_confirm_msg" formatted="false">This replaces the position and style of %1$s, including drag-on-screen. Labels are not changed.</string>
+    <string name="overlay_copy">Copy</string>
+    <string name="overlay_reset_labels_title" formatted="false">Reset labels for %1$s?</string>
+    <string name="overlay_reset_labels_msg" formatted="false">Label selection, order and groups return to the %1$s default. Colour, animation, visibility and update-rate settings (all modes) are not changed.</string>
+    <string name="overlay_reset_labels_custom_msg" formatted="false">Custom modes have no built-in default, so label selection, order and groups return to the Normal default. Colour, animation, visibility and update-rate settings (all modes) are not changed.</string>
+    <string name="overlay_reset">Reset</string>
+    <string name="overlay_labels_reset_done" formatted="false">%1$s labels reset</string>
+    <string name="overlay_labels_copied" formatted="false">Labels copied to %1$s</string>
+    <string name="overlay_style_copied" formatted="false">Style copied to %1$s</string>
+    <string name="overlay_style_reset_done" formatted="false">%1$s position &amp; style reset</string>
+    <string name="overlay_undo">Undo</string>
+    <string name="overlay_dismiss">Dismiss</string>
+
+    <!-- Position &amp; style segment -->
+    <string name="overlay_editing_only" formatted="false">Editing %1$s only</string>
+    <string name="overlay_other_modes">Other modes are unaffected.</string>
+    <string name="overlay_section_position">POSITION</string>
+    <string name="overlay_section_text">TEXT</string>
+    <string name="overlay_section_readability">READABILITY</string>
+    <string name="overlay_x_label" formatted="false">%1$s X</string>
+    <string name="overlay_y_label" formatted="false">%1$s Y</string>
+    <string name="overlay_step_size">STEP SIZE</string>
+    <string name="overlay_hint_left">Left edge stays still · text grows right · tap value to type</string>
+    <string name="overlay_hint_center">Centre stays still · grows both sides · X 0 = screen centre · tap value to type</string>
+    <string name="overlay_hint_right">Right edge stays still · text grows left · tap value to type</string>
+    <string name="overlay_drag_on_screen">Drag on screen</string>
+    <string name="overlay_drag_sub">Off = touch-through, no accidental moves</string>
+    <string name="overlay_drag_switch_desc" formatted="false">Draggable overlay (%1$s)</string>
+    <string name="overlay_text_size">Text size</string>
+    <string name="overlay_label_spacing">Label spacing</string>
+    <string name="overlay_letter_spacing">Letter spacing</string>
+    <string name="overlay_font">Font</string>
+    <string name="overlay_opacity">Opacity</string>
+    <string name="overlay_update_interval">Update interval (s)</string>
+    <string name="overlay_outline_strength">Outline strength</string>
+    <string name="overlay_shadow_strength">Shadow strength</string>
+    <string name="overlay_copy_style">Copy style from mode</string>
+    <string name="overlay_saved_to" formatted="false">Saved to: %1$s only</string>
+    <string name="overlay_reset_mode_title" formatted="false">Reset %1$s position &amp; style?</string>
+    <string name="overlay_reset_mode_msg">Position, text size, spacing, font, opacity, update interval, outline, shadow and drag-on-screen return to defaults for this mode only. Labels are not changed.</string>
+    <string name="overlay_decrease" formatted="false">Decrease %1$s</string>
+    <string name="overlay_increase" formatted="false">Increase %1$s</string>
+    <string name="overlay_value_type" formatted="false">%1$s value, tap to type</string>
+    <string name="overlay_move_desc" formatted="false">Move %1$s</string>
+    <string name="overlay_set">Set</string>
+    <string name="overlay_type_left_x">Left group X (left edge)</string>
+    <string name="overlay_type_center_x">Center group X (0 = screen centre)</string>
+    <string name="overlay_type_right_x">Overlay right-edge X</string>
+    <string name="overlay_type_left_y">Left group Y</string>
+    <string name="overlay_type_center_y">Center group Y</string>
+    <string name="overlay_type_right_y">Overlay Y position</string>
+
+    <!-- Label sheet -->
+    <string name="overlay_sheet_close">Close label settings</string>
+    <string name="overlay_sheet_group">Group</string>
+    <string name="overlay_sheet_group_sub" formatted="false">Per mode · %1$s</string>
+    <string name="overlay_sheet_colour">Colour</string>
+    <string name="overlay_sheet_all_modes">Applies to all modes</string>
+    <string name="overlay_colour_default">Default</string>
+    <string name="overlay_colour_dynamic">Dynamic</string>
+    <string name="overlay_colour_custom">Custom</string>
+    <string name="overlay_colour_dynamic_note">Dynamic = Android system dynamic colour</string>
+    <string name="overlay_colour_same">Same colour in every mode · applies live</string>
+    <string name="overlay_swatch_desc" formatted="false">Colour %1$s</string>
+    <string name="overlay_hex_hint">#RRGGBB</string>
+    <string name="overlay_apply_hex">Apply hex</string>
+    <string name="overlay_use_hex">Use #RRGGBB</string>
+    <string name="overlay_sheet_show_when">Show when</string>
+    <string name="overlay_threshold">THRESHOLD</string>
+    <string name="overlay_threshold_hint">Threshold</string>
+    <string name="overlay_threshold_battery">Battery percent (0–100)</string>
+    <string name="overlay_threshold_value">Label\'s main number in its shown unit (Network = KB/s, durations = minutes). No numeric value = label always shows.</string>
+    <string name="overlay_now_visible">Now: visible</string>
+    <string name="overlay_now_prefix" formatted="false">Now: %1$s</string>
+    <string name="overlay_also_hidden_network"> · also hidden &lt;30KB/s</string>
+    <string name="overlay_also_needs_access"> · Shizuku/Root required</string>
+    <string name="overlay_also_shizuku_off"> · Shizuku off · Root not granted</string>
+    <string name="overlay_sheet_animation">Animation</string>
+    <string name="overlay_animation_switch">Label animation</string>
+    <string name="overlay_animation_off">Off</string>
+    <string name="overlay_trigger">TRIGGER</string>
+    <string name="overlay_trigger_auto">Auto duration</string>
+    <string name="overlay_trigger_value">Value change</string>
+    <string name="overlay_animate_every">Animate every</string>
+    <string name="overlay_sec" formatted="false">%1$d sec</string>
+    <string name="overlay_animation_choice">ANIMATION CHOICE</string>
+    <string name="overlay_set_animation">Set animation</string>
+    <string name="overlay_random">Random</string>
+    <string name="overlay_pool_note">Tick animations in the random pool (at least 1)</string>
+    <string name="overlay_keep_one_pool">Keep at least 1 animation in the pool</string>
+    <string name="overlay_speed">SPEED</string>
+    <string name="overlay_ms" formatted="false">%1$d ms</string>
+    <string name="overlay_slow">Slow</string>
+    <string name="overlay_normal">Normal</string>
+    <string name="overlay_fast">Fast</string>
+    <string name="overlay_preview">▶  Preview</string>
+    <string name="overlay_off_preview">Overlay off — preview shown here</string>
+    <string name="overlay_sheet_update_rate">Update rate</string>
+    <string name="overlay_lyrics_no_refresh">Lyrics follow the music timing and cannot use a refresh interval.</string>
+    <string name="overlay_refresh_note">Slower = less CPU/battery. The shown value holds between refreshes; plugging/unplugging updates at once.</string>
+    <string name="overlay_default_suffix">  (default)</string>
+    <string name="overlay_sheet_time_format">Time format</string>
+    <string name="overlay_time_format_sub">Synced with Settings 24-hour</string>
+    <string name="overlay_section_desc" formatted="false">%1$s, %2$s</string>
+    <string name="overlay_expanded">expanded</string>
+    <string name="overlay_collapsed">collapsed</string>
+    <string name="overlay_show_label_when">SHOW LABEL WHEN</string>
+    <string name="overlay_channel_red">Red</string>
+    <string name="overlay_channel_green">Green</string>
+    <string name="overlay_channel_blue">Blue</string>
+    <string name="overlay_no_lyric">No lyric</string>
 </resources>

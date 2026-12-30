@@ -23,32 +23,20 @@ import rikka.shizuku.Shizuku;
 
 /**
  * Material You UI (exact approved concept). Home = battery only + top-left overlay button.
- * Labels = search/groups/drag-sort/switch + per-mode Adjust sheet. Modes. Settings.
+ * Overlay = pinned preview + Labels / Position & style segments. Modes. Settings.
  */
 public class MainActivity extends Activity
-        implements SettingsScreen.Host, ModesScreen.Host {
+        implements SettingsScreen.Host, ModesScreen.Host, OverlayScreen.Host {
     Store store; Sessions sessions; Metrics metrics;
     FrameLayout root; LinearLayout pageHost; LinearLayout navBar; LinearLayout shell;
     TextView chipModeView;
     String tab = "home";
     String editModeId = "normal";
-    boolean adjustExpanded = false;
-    String labelSearch = "";
     boolean todayShowUsed = true;
     boolean todayWeek = false;
-    LinearLayout labelListHost;
-    // Labels live refs: tick/Precise updates touch ONLY these views in place.
-    // Rebuilding the page on a fetch was the flashing bug (scroll/search/
-    // focus/drag state destroyed every few seconds).
-    final Map<String, TextView> labelValueViews = new HashMap<>();
-    final Map<String, View> labelRowViews = new HashMap<>();
-    final Map<String, Theme.ToggleView> labelSwitchViews = new HashMap<>();
-    final Map<String, View> labelColorDots = new HashMap<>();
-    String lastPreviewKey = null;
     // Landscape label-adjust fullscreen state (see enter/exitLandscapeAdjust)
     boolean landscapeAdjust = false;
     String modeBeforeLandscapeAdjust = null;
-    EditText labelColorHexView; TextView labelColorDynNote;
     String debugFilter = "All";
     String subPage; // null | debug/whatsnew/charger/lyrics (pushed)
     final Map<String, Integer> navScroll = new HashMap<>();
@@ -68,6 +56,12 @@ public class MainActivity extends Activity
     // refs and in-place refresh; disposed when the page is
     // released, like SettingsScreen.
     ModesScreen modesScreen;
+    // Overlay screen (extracted, New UI redesign): owns its view
+    // refs and in-place live updates; disposed when the page is
+    // released. Session state survives tab switches here.
+    OverlayScreen overlayScreen;
+    final OverlayScreen.State overlayState = new OverlayScreen.State();
+    String subPageReturnTab; // Back target for sub-pages (Overlay cards)
     OutlineTextView broadcastPreview;
     android.animation.ValueAnimator broadcastPreviewAnim;
     TextView homeLocationView;
@@ -96,6 +90,9 @@ public class MainActivity extends Activity
                 && modesScreen != null)
             // In place: badges + why line, scroll/focus survive.
             modesScreen.refreshInPlace();
+        else if ("overlay".equals(tab) && subPage == null
+                && overlayScreen != null)
+            overlayScreen.refreshBanner();
         else if ("home".equals(tab)) showTab(tab, false);
     }
     void refreshOverlayToggles() {
@@ -107,21 +104,17 @@ public class MainActivity extends Activity
     }
     void refreshLyricsMasterRow() {
         if (settingsScreen != null) settingsScreen.refreshLyricsMaster();
+        if (overlayScreen != null) overlayScreen.refreshMasterCards();
     }
     void refreshBroadcastMasterRow() {
         if (settingsScreen != null)
             settingsScreen.refreshBroadcastMaster();
+        if (overlayScreen != null) overlayScreen.refreshMasterCards();
     }
-    AlertDialog adjustDialog; boolean adjustOpen = false;
     boolean destroying = false;
     android.media.Ringtone previewRingtone;
-    int stepSize = 5;
     final Handler handler = new Handler(Looper.getMainLooper());
     Runnable refresher;
-    // live-updated views
-    OutlineTextView previewText, previewLeftText, previewCenterText; TextView xyText;
-    boolean adjustLeftGroup = false; // legacy compat
-    int adjustGroup = Store.Mode.GROUP_RIGHT; // Adjust POSITION group
     // Home live refs (updated in place so animations don't restart)
     Theme.CellView cellView; Theme.HealthRingView healthRing;
     TextView homePct, homeState, homeEta, homeLive;
@@ -159,6 +152,9 @@ public class MainActivity extends Activity
     // ---- navigation restore (v1.7.4): tab/subpage/scroll survive
     // leaving the app, Back, and process/activity recreation ----
     int currentScrollY() {
+        if ("overlay".equals(tab) && subPage == null
+                && overlayScreen != null)
+            return overlayScreen.scrollY();
         if (pageHost != null && pageHost.getChildCount() > 0
                 && pageHost.getChildAt(0) instanceof ScrollView)
             return ((ScrollView) pageHost.getChildAt(0)).getScrollY();
@@ -166,6 +162,12 @@ public class MainActivity extends Activity
                 ? navScroll.get(NavState.scrollKey(tab, subPage)) : 0;
     }
     void captureNavScroll() {
+        if ("overlay".equals(tab) && subPage == null
+                && overlayScreen != null) {
+            navScroll.put(NavState.scrollKey(tab, subPage),
+                    overlayScreen.scrollY());
+            return;
+        }
         if (pageHost != null && pageHost.getChildCount() > 0
                 && pageHost.getChildAt(0) instanceof ScrollView)
             navScroll.put(NavState.scrollKey(tab, subPage),
@@ -197,6 +199,11 @@ public class MainActivity extends Activity
         for (String t : NavState.TABS)
             navScroll.put("tab:" + t,
                     store.getInt("nav_scroll_tab:" + t, 0));
+        // Saved Labels scroll migrates to the renamed Overlay tab.
+        if (!navScroll.containsKey("tab:overlay")
+                || navScroll.get("tab:overlay") == 0)
+            navScroll.put("tab:overlay",
+                    store.getInt("nav_scroll_tab:labels", 0));
         for (String sp : NavState.SUBPAGES)
             navScroll.put("sub:" + sp,
                     store.getInt("nav_scroll_sub:" + sp, 0));
@@ -246,7 +253,8 @@ public class MainActivity extends Activity
             // NEVER rebuild a page here: Precise fetches every few seconds
             // while precise rows are visible, and a full rebuild per fetch
             // is exactly the Labels flashing bug. Update views in place.
-            if ("labels".equals(tab)) updateLabelsLive();
+            if ("overlay".equals(tab) && overlayScreen != null)
+                overlayScreen.refreshLive();
             else if ("settings".equals(tab)) updateSettingsShizukuLive();
             else if ("home".equals(tab)) updateHomeLive();
             if ("charger".equals(subPage)) updateChargerLive();
@@ -270,10 +278,11 @@ public class MainActivity extends Activity
                 try {
                     if (!foreground) return;
                     if ("home".equals(tab)) updateHomeLive();
-                    else if ("labels".equals(tab)) updateLabelsLive();
+                    else if ("overlay".equals(tab)
+                            && overlayScreen != null)
+                        overlayScreen.refreshLive();
                     else if ("debug".equals(subPage)) updateDebugLive();
                     else if ("charger".equals(subPage)) updateChargerLive();
-                    else if (adjustOpen && previewText != null) updatePreview();
                 } catch (Throwable ignored) {
                 } finally { DebugLog.profileEnd("uiRefresh", uiTok);
                     if (foreground) handler.postDelayed(this, 2000); }
@@ -394,17 +403,11 @@ public class MainActivity extends Activity
      *  (service) are untouched. */
     void releaseBackgroundMemory(boolean aggressive) {
         stopPreviewRingtone();
-        if (adjustDialog != null) {
-            try { adjustDialog.dismiss(); } catch (Throwable ignored) {}
-            adjustDialog = null; adjustOpen = false;
-        }
         if (diagDialog != null) {
             try { diagDialog.dismiss(); } catch (Throwable ignored) {}
             diagDialog = null;
         }
         diagBodyView = null; diagSummaryView = null; diagParsedView = null;
-        labelColorHexView = null; labelColorDynNote = null;
-        xValueView = null; yValueView = null;
         releasePageViews();
         if (navBar != null) navBar.removeAllViews();
         if (shell != null) shell.removeAllViews();
@@ -438,39 +441,44 @@ public class MainActivity extends Activity
     @Override public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         // configChanges is declared in the manifest: rotation must NOT
-        // rebuild the page (flashing / lost scroll+search). Update in place.
+        // rebuild the page (flashing / lost scroll+search). Overlay is
+        // the exception only for its pinned preview collapse on short/
+        // landscape screens: rebuild preserving scroll + session state,
+        // unless the label sheet is open (it survives rotation).
         handler.postDelayed(() -> {
             if (!foreground) return;
-            if (adjustOpen && adjustDialog != null
-                    && adjustDialog.getWindow() != null) {
-                adjustDialog.getWindow().setLayout(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        (int) (getResources().getDisplayMetrics().heightPixels * 0.88f));
-                if (landscapeAdjust && Build.VERSION.SDK_INT >= 30) {
-                    WindowInsetsController c =
-                            adjustDialog.getWindow().getInsetsController();
-                    if (c != null) c.hide(WindowInsets.Type.statusBars()
-                            | WindowInsets.Type.navigationBars());
-                }
-            }
-            if ("labels".equals(tab)) updateLabelsLive(); else updatePreview();
+            if ("overlay".equals(tab) && subPage == null
+                    && overlayScreen != null
+                    && !overlayScreen.hasOpenSheet())
+                showTab("overlay", false);
+            else if ("overlay".equals(tab) && overlayScreen != null)
+                overlayScreen.refreshLive();
             OverlayService.refreshNow();
         }, 250);
     }
     @Override public void onBackPressed() {
-        if (landscapeAdjust) { // back exits fullscreen, stays on this tab
+        if ("overlay".equals(tab) && subPage == null
+                && overlayScreen != null
+                && overlayScreen.onBackPressed())
+            return; // exits fullscreen adjust, stays on Overlay
+        if (landscapeAdjust) { // safety: back exits fullscreen
             exitLandscapeAdjust();
             return;
         }
-        if (subPage != null) { showTab(NavState.parentTab(subPage), false); return; }
+        if (subPage != null) {
+            showTab(subPageReturnTab != null ? subPageReturnTab
+                    : NavState.parentTab(subPage), false);
+            return;
+        }
         super.onBackPressed();
     }
-    /** Fullscreen immersive landscape ONLY after tapping Adjust for the
-     *  Landscape mode (Labels Adjust button, Modes Adjust/Position, mode
-     *  menu Adjust) so the REAL overlay position is visible live.
-     *  Selecting the Landscape chip/row alone stays portrait. Current mode
-     *  temporarily switches to the Landscape edit mode, restored on exit. */
-    void enterLandscapeAdjust() {
+    /** Fullscreen immersive landscape ONLY while adjusting the
+     *  Landscape mode in Overlay Position & style, so the REAL
+     *  overlay position is visible live. Selecting the Landscape
+     *  chip on the Labels segment stays portrait. Current mode
+     *  temporarily switches to the Landscape edit mode, restored
+     *  on every exit (segment, mode chip, Back, tab switch). */
+    public void enterLandscapeAdjust() {
         if (landscapeAdjust) { applyImmersive(true); return; }
         landscapeAdjust = true;
         modeBeforeLandscapeAdjust = store.currentModeId();
@@ -482,7 +490,7 @@ public class MainActivity extends Activity
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         applyImmersive(true);
     }
-    void exitLandscapeAdjust() {
+    public void exitLandscapeAdjust() {
         if (!landscapeAdjust) return;
         landscapeAdjust = false;
         String prev = modeBeforeLandscapeAdjust;
@@ -529,7 +537,7 @@ public class MainActivity extends Activity
             w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
         }
     }
-    void applyDialogBars(AlertDialog dialog) {
+    public void applyDialogBars(AlertDialog dialog) {
         if (dialog == null || dialog.getWindow() == null) return;
         Window w = dialog.getWindow();
         w.setStatusBarColor(Color.BLACK);
@@ -599,14 +607,13 @@ public class MainActivity extends Activity
         stopUiAnimations();
         if (pageHost != null) pageHost.removeAllViews();
         if (root != null) for (int i = root.getChildCount() - 1; i >= 1; i--) root.removeViewAt(i);
-        previewText = null; previewLeftText = null; previewCenterText = null;
-        xyText = null; labelListHost = null; chipModeView = null;
-        labelValueViews.clear(); labelRowViews.clear(); labelSwitchViews.clear(); labelColorDots.clear();
+        chipModeView = null;
         debugLogView = debugCountView = debugFetchView = debugFetchCountView = debugCpuView = null;
         debugAddView = debugRemoveView = debugUpdateView = null;
         debugScrollView = null; debugChipViews.clear();
         disposeSettingsScreen();
         disposeModesScreen();
+        disposeOverlayScreen();
         homeOverlayToggle = null;
         cellView = null; healthRing = null;
         homePct = homeState = homeEta = homeLive = null;
@@ -636,13 +643,8 @@ public class MainActivity extends Activity
         Broadcast.cancelLocationUpdate();
         destroying = true;
         if (landscapeAdjust) exitLandscapeAdjust();
-        // Dismiss sheets so no window/dialog outlives the Activity;
-        // the adjust dismiss listener checks `destroying` and does
-        // not rebuild the page on the way out.
-        if (adjustDialog != null) {
-            try { adjustDialog.dismiss(); } catch (Throwable ignored) {}
-            adjustDialog = null; adjustOpen = false;
-        }
+        // Dismiss sheets so no window/dialog outlives the Activity.
+        disposeOverlayScreen();
         if (diagDialog != null) {
             try { diagDialog.dismiss(); } catch (Throwable ignored) {}
             diagDialog = null;
@@ -790,11 +792,12 @@ public class MainActivity extends Activity
         a.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator anim) {
                 Theme.ACCENT = target;
-                // No page rebuild on Labels/Settings (flash + lost focus);
+                // No page rebuild on Overlay/Settings (flash + lost focus);
                 // captured colours refresh on next tab entry.
-                if (!isDestroyed() && !"labels".equals(tab) && !"settings".equals(tab))
+                if (!isDestroyed() && !"overlay".equals(tab) && !"settings".equals(tab))
                     showTab(tab, false);
-                else if ("labels".equals(tab)) updateLabelsLive();
+                else if ("overlay".equals(tab) && overlayScreen != null)
+                    overlayScreen.refreshLive();
             }
         });
         a.start();
@@ -868,8 +871,10 @@ public class MainActivity extends Activity
     }
     void buildNav() {
         navBar.removeAllViews();
-        String[][] items = {{"home", "Home", "home"}, {"modes", "Modes", "sliders"},
-                {"labels", "Labels", "tag"}, {"settings", "Settings", "gear"}};
+        String[][] items = {{"home", "Home", "home"},
+                {"overlay", getString(R.string.overlay_title), "tag"},
+                {"modes", "Modes", "sliders"},
+                {"settings", "Settings", "gear"}};
         for (String[] it : items) {
             boolean active = it[0].equals(tab);
             // Previous-version tab bar: icon ABOVE label, compact active pill.
@@ -884,7 +889,7 @@ public class MainActivity extends Activity
                     : UiFactory.rippleFg(this, 17));
             Theme.IconView icon = new Theme.IconView(this, it[2], active ? Theme.ACCENT : Theme.FAINT);
             cell.addView(icon, new LinearLayout.LayoutParams(Theme.dp(this, 19), Theme.dp(this, 19)));
-            TextView label = Theme.text(this, it[1], 10.5f, active ? Theme.ACCENT : Theme.FAINT, active);
+            TextView label = Theme.text(this, it[1], 12, active ? Theme.ACCENT : Theme.FAINT, active);
             label.setMaxLines(2); // font scaling: wrap, never clip
             Theme.margins(label, this, 0, 2, 0, 0);
             cell.addView(label);
@@ -901,8 +906,10 @@ public class MainActivity extends Activity
         if (subPage != null) showSubPage(subPage); else showTab(tab, false);
     }
     /** Pushed page (Debug mode / What's new!): back arrow, no tab bar. */
-    public void showSubPage(String name) {
+    public void showSubPage(String name) { showSubPage(name, null); }
+    void showSubPage(String name, String returnTab) {
         captureNavScroll();
+        subPageReturnTab = returnTab;
         boolean samePage = name.equals(subPage);
         subPage = NavState.sanitizeSubPage(name);
         if (subPage == null) { showTab(tab, false); return; }
@@ -962,10 +969,12 @@ public class MainActivity extends Activity
         captureNavScroll();
         disposeSettingsScreen(); // rebuilt by buildSettings if needed
         disposeModesScreen(); // rebuilt by buildModes if needed
+        disposeOverlayScreen(); // rebuilt below if needed
         subPage = null;
+        subPageReturnTab = null;
         target = NavState.sanitizeTab(target);
         if (navBar != null) navBar.setVisibility(View.VISIBLE);
-        if (!"labels".equals(target) && !adjustOpen)
+        if (!"overlay".equals(target))
             exitLandscapeAdjust(); // other tab exits fullscreen portrait
         int keepScroll = navScroll.containsKey("tab:" + target)
                 ? navScroll.get("tab:" + target) : 0;
@@ -973,139 +982,55 @@ public class MainActivity extends Activity
         pendingScroll = 0;
         tab = target;
         store.loadModes();
-        previewText = null; previewLeftText = null; xyText = null; lastPreviewKey = null;
-        labelValueViews.clear(); labelRowViews.clear(); labelSwitchViews.clear(); labelColorDots.clear();
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        UiFactory.scrollable(scroll);
-        LinearLayout page = Theme.col(this);
-        page.setPadding(Theme.dp(this, 14), Theme.dp(this, 8),
-                Theme.dp(this, 14), Theme.dp(this, 84));
-        scroll.addView(page, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        pageHost.setAlpha(1f);
+        pageHost.setTranslationY(0);
         pageHost.removeAllViews();
-        pageHost.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if ("home".equals(tab)) buildHeader(page);
-        switch (tab) {
-            case "modes": buildModes(page); break;
-            case "labels": buildLabels(page); break;
-            case "settings": buildSettings(page); break;
-            default: buildHome(page);
+        if ("overlay".equals(tab)) {
+            // Pinned preview/chips/segmented above the scroll area.
+            overlayScreen = new OverlayScreen(this, overlayState);
+            overlayScreen.build(pageHost);
+            if (keepScroll > 0) overlayScreen.restoreScroll(keepScroll);
+        } else {
+            ScrollView scroll = new ScrollView(this);
+            scroll.setFillViewport(true);
+            UiFactory.scrollable(scroll);
+            LinearLayout page = Theme.col(this);
+            page.setPadding(Theme.dp(this, 14), Theme.dp(this, 8),
+                    Theme.dp(this, 14), Theme.dp(this, 24));
+            scroll.addView(page, new ScrollView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            pageHost.addView(scroll, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            if ("home".equals(tab)) buildHeader(page);
+            switch (tab) {
+                case "modes": buildModes(page); break;
+                case "settings": buildSettings(page); break;
+                default: buildHome(page);
+            }
+            if (keepScroll > 0) {
+                final int ks = keepScroll;
+                scroll.post(() -> scroll.scrollTo(0, ks));
+            }
+            if (animate) {
+                page.setAlpha(0f);
+                page.setTranslationY(Theme.dp(this, 8));
+                page.animate().alpha(1f).translationY(0)
+                        .setDuration(200).start(); // 180-220ms transition
+            }
         }
         buildNav();
-        buildFab();
-        // NOTE: entering Labels / selecting Landscape never forces
-        // fullscreen; only tapping Adjust for Landscape does.
-        if (keepScroll > 0) {
-            final int ks = keepScroll;
-            scroll.post(() -> scroll.scrollTo(0, ks));
-        }
+        // NOTE: entering Overlay / selecting Landscape never forces
+        // fullscreen; only Position & style for Landscape does.
         navScroll.put("tab:" + target, keepScroll);
         persistNavState();
-        if (animate) {
-            page.setAlpha(0f); page.setTranslationY(Theme.dp(this, 8));
-            page.animate().alpha(1f).translationY(0).setDuration(200).start(); // 180-220ms tab transition
+        if (animate && "overlay".equals(tab)) {
+            pageHost.setAlpha(0f);
+            pageHost.setTranslationY(Theme.dp(this, 8));
+            pageHost.animate().alpha(1f).translationY(0)
+                    .setDuration(200).start();
         }
-    }
-
-    void buildFab() {
-        for (int i = root.getChildCount() - 1; i >= 1; i--) root.removeViewAt(i);
-        if (!"labels".equals(tab)) return;
-        LinearLayout fab = Theme.row(this);
-        fab.setGravity(Gravity.CENTER);
-        fab.setBackground(UiFactory.rippleBg(this, Theme.ACCENT, 18, 0));
-        fab.setPadding(Theme.dp(this, 14), Theme.dp(this, 10),
-                Theme.dp(this, 16), Theme.dp(this, 10));
-        fab.setElevation(Theme.dp(this, 8));
-        UiFactory.clickable(fab, "Adjust labels");
-        Theme.IconView icon = new Theme.IconView(this, "sliders", Theme.DARK);
-        icon.strokeDp = 2.2f;
-        fab.addView(icon, new LinearLayout.LayoutParams(Theme.dp(this, 20), Theme.dp(this, 20)));
-        TextView t = Theme.text(this, "Adjust", 14, Theme.DARK, true);
-        Theme.margins(t, this, 8, 0, 0, 0);
-        fab.addView(t);
-        fab.setOnClickListener(v -> showAdjustSheet());
-        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        flp.gravity = Gravity.BOTTOM | Gravity.END;
-        flp.setMargins(0, 0, Theme.dp(this, 18), Theme.dp(this, 76));
-        root.addView(fab, flp);
-    }
-    /** Tap Adjust for a mode: the ONLY entry to fullscreen landscape. */
-    void openAdjustForMode(Store.Mode m) {
-        editModeId = m.id;
-        showAdjustSheet();
-    }
-    void showAdjustSheet() {
-        if ("landscape".equals(editMode().type))
-            enterLandscapeAdjust(); // Adjust tapped: real position, fullscreen
-        lastPreviewKey = null;
-        // v1.5.5: PREVIEW pinned at very top of sheet, OUTSIDE the
-        // scrolling controls, always visible while adjusting.
-        LinearLayout host = Theme.col(this);
-        host.setBackground(Theme.panel(this, Theme.PANEL3, 28, 0));
-        host.setPadding(Theme.dp(this, 18), Theme.dp(this, 18), Theme.dp(this, 18), Theme.dp(this, 18));
-        LinearLayout head = Theme.row(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(Theme.text(this, "Adjust sheet", 20, Theme.TEXT, true), Theme.lpW(this, 1));
-        TextView close = Theme.smallButton(this, "\u2715", v -> {
-            if (adjustDialog != null) adjustDialog.dismiss();
-        });
-        head.addView(close);
-        host.addView(head);
-        TextView sub = Theme.text(this,
-                "Each mode keeps its own settings. Switch the mode chips to edit that mode only.",
-                12, Theme.SUB, false);
-        Theme.margins(sub, this, 0, 4, 0, 12);
-        host.addView(sub);
-        // Pinned preview (approved image): white bg, Left group left,
-        // Right group right, live-updated by updatePreview().
-        LinearLayout prevHead = Theme.row(this);
-        Theme.margins(prevHead, this, 0, 0, 0, 6);
-        prevHead.addView(Theme.section(this, "PREVIEW"), Theme.lpW(this, 1));
-        prevHead.addView(Theme.text(this, "white bg \u00b7 outlined text", 11, Theme.FAINT, false));
-        host.addView(prevHead);
-        LinearLayout previewCard = Theme.col(this);
-        previewCard.setBackground(Theme.panel(this, Color.WHITE, 14, 0));
-        previewCard.setPadding(Theme.dp(this, 14), Theme.dp(this, 14),
-                Theme.dp(this, 14), Theme.dp(this, 14));
-        previewCard.addView(previewRow(true));
-        host.addView(previewCard);
-        ScrollView scroll = new ScrollView(this);
-        UiFactory.scrollable(scroll);
-        LinearLayout controls = Theme.col(this);
-        buildAdjust(controls);
-        scroll.setFillViewport(true);
-        scroll.addView(controls, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        host.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        updatePreview();
-        AlertDialog dialog = new AlertDialog.Builder(this).setView(host).create();
-        adjustDialog = dialog; adjustOpen = true;
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(
-                    Theme.panel(this, Theme.PANEL3, 28, 0));
-            dialog.getWindow().setGravity(Gravity.BOTTOM);
-        }
-        dialog.setOnDismissListener(d -> {
-            adjustOpen = false; adjustDialog = null;
-            if (landscapeAdjust) exitLandscapeAdjust(); // closing Adjust exits
-            if (!destroying) showTab(tab, false);
-        });
-        dialog.show();
-        applyDialogBars(dialog);
-        if (landscapeAdjust && dialog.getWindow() != null
-                && Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController c = dialog.getWindow().getInsetsController();
-            if (c != null) c.hide(WindowInsets.Type.statusBars()
-                    | WindowInsets.Type.navigationBars());
-        }
-        if (dialog.getWindow() != null)
-            dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
-                    (int) (getResources().getDisplayMetrics().heightPixels * 0.88f));
     }
 
     void buildHeader(LinearLayout page) {
@@ -1866,18 +1791,8 @@ public class MainActivity extends Activity
     public void selectMode(Store.Mode m) { selectModeManually(m); }
     public void editModeOverlay(Store.Mode m) {
         editModeId = m.id; // portrait: chip/row select never rotates
-        showTab("labels", true);
-    }
-    /** Accent slider (label animation sheet; was shared with the
-     *  old Modes hero tiles). */
-    SeekBar heroSlider(int progress, int max) {
-        SeekBar bar = new SeekBar(this);
-        bar.setMax(max);
-        bar.setProgress(Math.max(0, Math.min(max, progress)));
-        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Theme.ACCENT));
-        bar.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-        bar.setPadding(0, Theme.dp(this, 5), 0, 0);
-        return bar;
+        overlayState.segment = OverlayScreen.SEG_LABELS;
+        showTab("overlay", true);
     }
     LinearLayout.LayoutParams actLp() {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
@@ -1890,162 +1805,34 @@ public class MainActivity extends Activity
     TextView actionBtn(String label, View.OnClickListener click) {
         return Theme.smallButton(this, label, click);
     }
-    // ================= LABELS (adjust + editor) =================
+    // ================= OVERLAY =================
+    // Overlay UI lives in OverlayScreen + LabelSheet (New UI
+    // redesign); this Activity is host/navigation only, incl.
+    // the fullscreen landscape-adjust flow.
+    void disposeOverlayScreen() {
+        if (overlayScreen != null) {
+            overlayScreen.dispose();
+            overlayScreen = null;
+        }
+    }
+    // ---- OverlayScreen.Host ----
+    public Metrics metrics() { return metrics; }
+    public String editModeId() { return editModeId; }
+    public void setEditModeId(String id) { editModeId = id; }
+    public void openSubPage(String name) { showSubPage(name, "overlay"); }
+    public void openAccessSettings() { showTab("settings", true); }
+    public boolean landscapeAdjustActive() { return landscapeAdjust; }
     Store.Mode editMode() {
         for (Store.Mode m : store.modes) if (m.id.equals(editModeId)) return m;
         return store.currentMode();
-    }
-    void saveEdit() {
-        store.saveModes(); // per-mode style: only the edited mode changes
-        OverlayService.refreshNow();
-        updatePreview();
-    }
-    void updatePreview() {
-        if (previewText == null) return;
-        Battery b = new Battery(this);
-        Store.Mode em = editMode();
-        java.util.List<Metrics.Seg> segs = metrics.segments(em, b);
-        java.util.List<Metrics.Seg> leftSegs = new ArrayList<>(),
-                centerSegs = new ArrayList<>(), rightSegs = new ArrayList<>();
-        for (Metrics.Seg seg : segs)
-            (seg.group == Store.Mode.GROUP_LEFT ? leftSegs
-             : seg.group == Store.Mode.GROUP_CENTER ? centerSegs
-             : rightSegs).add(seg);
-        String sep = Metrics.separator(em.spacing);
-        String leftLine = Metrics.joinSegments(leftSegs, sep);
-        String centerLine = Metrics.joinSegments(centerSegs, sep);
-        String rightLine = Metrics.joinSegments(rightSegs, sep);
-        String key = em.id + "|" + leftLine + "||" + centerLine + "||"
-                + rightLine + "|" + LabelColors.signature(this, store, segs);
-        if (!key.equals(lastPreviewKey)) {
-            lastPreviewKey = key;
-            if (previewLeftText != null) {
-                previewLeftText.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-                previewLeftText.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
-                previewLeftText.setText(leftSegs.isEmpty() ? ""
-                        : LabelColors.spanned(this, store, leftSegs, sep));
-            }
-            if (previewCenterText != null) {
-                previewCenterText.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-                previewCenterText.setGravity(Gravity.CENTER);
-                previewCenterText.setText(centerSegs.isEmpty() ? ""
-                        : LabelColors.spanned(this, store, centerSegs, sep));
-            }
-            previewText.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-            previewText.setTextDirection(View.TEXT_DIRECTION_LTR);
-            previewText.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-            if (segs.isEmpty()) previewText.setText("(no visible labels)");
-            else if (rightSegs.isEmpty()) previewText.setText("");
-            else {
-                android.text.SpannableStringBuilder spanned =
-                        new android.text.SpannableStringBuilder("\u200e");
-                spanned.append(LabelColors.spanned(this, store, rightSegs, sep));
-                previewText.setText(spanned);
-            }
-        }
-        for (OutlineTextView pv : new OutlineTextView[]{previewLeftText,
-                previewCenterText, previewText}) {
-            if (pv == null) continue;
-            pv.setTextSize(Math.max(9, Math.min(18, em.textSize + 3)));
-            pv.setTypeface(OverlayService.fontFor(em.font));
-            pv.setLetterSpacing(em.letterSpacing);
-            pv.setAlpha(TrafficAnimation.opacityAlpha(em.opacity)); // matches window alpha
-            pv.setFx(em.outlineOn, em.outlineStrength,
-                    em.shadowOn, em.shadowStrength);
-            pv.invalidate();
-        }
-        if (xyText != null) xyText.setText("Left X " + em.leftX + " Y " + em.leftY
-                + "   Center X " + (em.centerX > 0 ? em.centerX : 0)
-                + " Y " + em.centerY
-                + "   Right X " + em.x + " Y " + em.y);
-    }
-    /** Preview row: Left group at left, Right group at right (approved image). */
-    LinearLayout previewRow(boolean white) {
-        LinearLayout row = Theme.row(this);
-        previewLeftText = new OutlineTextView(this);
-        previewLeftText.setTextSize(13.5f);
-        previewLeftText.setTextColor(white ? Color.WHITE : Theme.TEXT);
-        previewLeftText.setSingleLine(true);
-        previewLeftText.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        row.addView(previewLeftText, Theme.lpW(this, 1));
-        previewCenterText = new OutlineTextView(this);
-        previewCenterText.setTextSize(13.5f);
-        previewCenterText.setTextColor(white ? Color.WHITE : Theme.TEXT);
-        previewCenterText.setSingleLine(true);
-        previewCenterText.setGravity(Gravity.CENTER);
-        previewCenterText.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        row.addView(previewCenterText, Theme.lpW(this, 1.4f));
-        previewText = new OutlineTextView(this);
-        previewText.setTextSize(13.5f);
-        previewText.setTextColor(white ? Color.WHITE : Theme.TEXT);
-        previewText.setSingleLine(true);
-        previewText.setEllipsize(android.text.TextUtils.TruncateAt.START);
-        row.addView(previewText, Theme.lpW(this, 1));
-        return row;
-    }
-
-    /** Editor row value: Network still shows its value here (with a hidden
-     *  note) even though overlay/preview hide it below 30KB/s. */
-    String editorValue(String id, Battery b, boolean granted) {
-        Labels.Def def = Labels.BY_ID.get(id);
-        if (def != null && def.precise) {
-            if (!granted) return store.shizukuEnabled()
-                    ? "Requires Shizuku/Root" : "Shizuku off · Root not granted";
-            String pv = metrics.value(id, b);
-            if (pv.isEmpty()) return "Reading\u2026 (" + Precise.sourceText() + ")";
-            String reason = metrics.hiddenReason(id, b, pv);
-            return reason != null ? pv + " \u00b7 " + reason : pv;
-        }
-        if ("lyrics".equals(id)) return Lyrics.editorStatus(this, store);
-        String v = metrics.value(id, b);
-        if ("network".equals(id)
-                && !Battery.networkVisible(Battery.networkTotalBps()))
-            v += " \u00b7 hidden <30KB/s";
-        String reason = metrics.hiddenReason(id, b, v);
-        if (reason != null) v += " \u00b7 " + reason;
-        return v;
-    }
-    /** In-place Labels refresh: preview + row values/dim/switch-enabled only.
-     *  Scroll, search text/focus, drag and switch state are untouched. */
-    void updateLabelsLive() {
-        if (!"labels".equals(tab) || labelListHost == null) return;
-        updatePreview();
-        Battery b = new Battery(this);
-        boolean granted = store.preciseGranted();
-        if (granted) {
-            // ONE coalesced fetch for every precise editor row;
-            // Metrics.value() itself never fetches per label.
-            java.util.Set<String> preciseRows = new java.util.HashSet<>();
-            for (String id : labelValueViews.keySet())
-                if (Labels.isPrecise(id)) preciseRows.add(id);
-            Precise.noteReason("Labels editor foreground");
-            Precise.ensure(this, store, preciseRows, 10000, b);
-        }
-        Store.Mode m = editMode();
-        for (Map.Entry<String, TextView> e : labelValueViews.entrySet()) {
-            String id = e.getKey();
-            Labels.Def def = Labels.BY_ID.get(id);
-            if (def == null) continue;
-            String value = editorValue(id, b, granted);
-            TextView v = e.getValue();
-            if (!value.equals(String.valueOf(v.getText()))) v.setText(value);
-            boolean dimmed = def.precise && !granted;
-            View row = labelRowViews.get(id);
-            if (row != null) {
-                float alpha = dimmed ? 0.45f : 1f;
-                if (row.getAlpha() != alpha) row.setAlpha(alpha);
-                row.setOnClickListener(dimmed ? x -> shizukuTap() : null);
-            }
-            Theme.ToggleView sw = labelSwitchViews.get(id);
-            if (sw != null) sw.setEnabled(!dimmed || m.isShown(id));
-        }
     }
     void updateSettingsShizukuLive() {
         if (settingsScreen != null) settingsScreen.refreshShizukuLive();
     }
     /** Shizuku state changed: refresh visible state without rebuilding. */
     void refreshShizukuUiInPlace() {
-        if ("labels".equals(tab)) updateLabelsLive();
+        if ("overlay".equals(tab) && overlayScreen != null)
+            overlayScreen.refreshLive();
         else if ("settings".equals(tab)) {
             updateSettingsAccessLive();
             updateSettingsShizukuLive();
@@ -2082,1669 +1869,6 @@ public class MainActivity extends Activity
         OverlayService.refreshNow();
         if (on && !store.rootGrantedHint()) requestRootAccess();
     }
-    /** Rebuild ONLY the label list (toggle/drag), keeping search input,
-     *  preview, chips and scroll position. */
-    void rebuildLabelListOnly() {
-        if (labelListHost == null) { showTab(tab, false); return; }
-        int keepScroll = 0;
-        if (pageHost.getChildCount() > 0 && pageHost.getChildAt(0) instanceof ScrollView)
-            keepScroll = ((ScrollView) pageHost.getChildAt(0)).getScrollY();
-        labelListHost.removeAllViews();
-        buildLabelList(labelListHost);
-        updatePreview();
-        if (keepScroll > 0 && pageHost.getChildCount() > 0
-                && pageHost.getChildAt(0) instanceof ScrollView) {
-            ScrollView sc = (ScrollView) pageHost.getChildAt(0);
-            final int ks = keepScroll;
-            sc.post(() -> sc.scrollTo(0, ks));
-        }
-    }
-
-    void buildLabels(LinearLayout page) {
-        pageTitle(page, "Labels", null);
-        // Live preview card (sticky visual at top)
-        LinearLayout preview = Theme.col(this);
-        preview.setBackground(Theme.panel(this, Theme.PANEL, 24, 0));
-        preview.setPadding(Theme.dp(this, 16), Theme.dp(this, 12), Theme.dp(this, 16), Theme.dp(this, 14));
-        Theme.margins(preview, this, 0, 0, 0, 14);
-        TextView lp = Theme.text(this, "LIVE PREVIEW", 11, Theme.ACCENT, true);
-        lp.setLetterSpacing(0.1f);
-        preview.addView(lp);
-        LinearLayout inner = Theme.col(this);
-        inner.setBackground(Theme.panel(this, Theme.PANEL2, 18, 0));
-        inner.setPadding(Theme.dp(this, 14), Theme.dp(this, 12), Theme.dp(this, 14), Theme.dp(this, 12));
-        Theme.margins(inner, this, 0, 10, 0, 0);
-        inner.addView(previewRow(false));
-        preview.addView(inner);
-        page.addView(preview);
-        updatePreview();
-
-        TextView overlayLabel = Theme.text(this, "Overlay", 15, Theme.TEXT, false);
-        Theme.margins(overlayLabel, this, 2, 0, 0, 10);
-        page.addView(overlayLabel);
-        // Mode chips: ALL modes one row, equal weight, never stack/clip
-        LinearLayout chips = Theme.row(this);
-        for (int i = 0; i < store.modes.size(); i++) {
-            Store.Mode m = store.modes.get(i);
-            boolean sel = m.id.equals(editModeId);
-            TextView chip = Theme.pillButton(this, (sel ? "✓ " : "") + m.name, sel, v -> {
-                editModeId = m.id;
-                showTab(tab, false); // selecting Landscape stays portrait
-            });
-            chip.setTextSize(12);
-            chip.setPadding(Theme.dp(this, 4), Theme.dp(this, 9), Theme.dp(this, 4), Theme.dp(this, 9));
-            LinearLayout.LayoutParams clp = Theme.lpW(this, 1);
-            if (i < store.modes.size() - 1) clp.setMargins(0, 0, Theme.dp(this, 7), 0);
-            chips.addView(chip, clp);
-        }
-        Theme.margins(chips, this, 0, 0, 0, 12);
-        page.addView(chips);
-
-        // Search
-        LinearLayout search = Theme.row(this);
-        search.setBackground(Theme.panel(this, Theme.PANEL, 999, 0));
-        search.setPadding(Theme.dp(this, 16), Theme.dp(this, 4), Theme.dp(this, 16), Theme.dp(this, 4));
-        Theme.IconView searchIcon = new Theme.IconView(this, "search", Theme.FAINT);
-        search.addView(searchIcon, new LinearLayout.LayoutParams(Theme.dp(this, 20), Theme.dp(this, 20)));
-        EditText input = new EditText(this);
-        input.setHint("Search " + Labels.ALL.size() + " labels");
-        input.setHintTextColor(Theme.FAINT);
-        input.setTextColor(Theme.TEXT);
-        input.setTextSize(14.5f);
-        input.setBackground(null);
-        input.setSingleLine(true);
-        input.setText(labelSearch);
-        input.setSelection(labelSearch.length());
-        Theme.margins(input, this, 10, 0, 0, 0);
-        search.addView(input, Theme.lpW(this, 1));
-        search.addView(Theme.text(this, String.valueOf(Labels.ALL.size()), 13, Theme.FAINT, false));
-        Theme.margins(search, this, 0, 0, 0, 16);
-        page.addView(search);
-
-        labelListHost = Theme.col(this);
-        page.addView(labelListHost);
-        buildLabelList(labelListHost);
-        input.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(android.text.Editable e) {
-                labelSearch = e.toString();
-                if (labelListHost != null) {
-                    labelListHost.removeAllViews();
-                    buildLabelList(labelListHost);
-                }
-            }
-        });
-
-        LinearLayout actions = Theme.row(this);
-        Theme.margins(actions, this, 0, 14, 0, 0);
-        actions.addView(actionBtn("Copy labels from mode", v -> copyLabelsDialog()), actLp());
-        actions.addView(actionBtn("Reset labels", v -> {
-            for (Store.Mode d : Store.defaults())
-                if (d.type.equals(editMode().type)) {
-                    editMode().labels = new ArrayList<>(d.labels);
-                    editMode().leftLabels = new ArrayList<>(d.leftLabels);
-                    editMode().centerLabels = new ArrayList<>(d.centerLabels);
-                }
-            saveEdit(); showTab(tab, false);
-        }), actLpLast());
-        page.addView(actions);
-    }
-
-    /** Wrap a row of pills into multiple lines without scrollbars/overflow. */
-    View wrapRow(LinearLayout source) {
-        LinearLayout container = Theme.col(this);
-        LinearLayout current = Theme.row(this);
-        container.addView(current);
-        int approxWidth = 0;
-        int screenW = getResources().getDisplayMetrics().widthPixels - Theme.dp(this, 32);
-        List<View> children = new ArrayList<>();
-        while (source.getChildCount() > 0) { View v = source.getChildAt(0); source.removeView(v); children.add(v); }
-        for (View v : children) {
-            int w = Theme.dp(this, 40) + ((TextView) v).getText().length() * Theme.dp(this, 8);
-            if (approxWidth + w > screenW && current.getChildCount() > 0) {
-                current = Theme.row(this);
-                container.addView(current);
-                approxWidth = 0;
-            }
-            current.addView(v);
-            approxWidth += w + Theme.dp(this, 8);
-        }
-        return container;
-    }
-
-    /** Per-mode Adjust sheet (generated image): mode chips, yellow
-     *  "Editing <mode> only" banner, POSITION / TEXT / STYLE sections,
-     *  white-background preview, Reset / Done. Every control edits ONLY
-     *  the selected mode; other modes are unaffected. */
-    TextView adjustSection(String title) {
-        TextView t = Theme.section(this, title);
-        Theme.margins(t, this, 0, 16, 0, 8);
-        return t;
-    }
-    void buildAdjust(LinearLayout host) {
-        Store.Mode m = editMode();
-        LinearLayout panel = Theme.col(this);
-        host.addView(panel);
-
-        // Mode chips: switch which mode this sheet edits
-        HorizontalScrollView chipScroll = new HorizontalScrollView(this);
-        chipScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout chips = Theme.row(this);
-        for (Store.Mode mm : store.modes) {
-            boolean sel = mm.id.equals(editModeId);
-            TextView chip = Theme.pillButton(this, mm.name, sel, v -> {
-                if (mm.id.equals(editModeId)) return;
-                editModeId = mm.id; lastPreviewKey = null;
-                // Chip switch inside the sheet is not an Adjust tap: never
-                // enter fullscreen here; leaving Landscape exits it.
-                if (landscapeAdjust && !"landscape".equals(mm.type))
-                    exitLandscapeAdjust();
-                rebuildAdjust(panel);
-            });
-            chip.setPadding(Theme.dp(this, 14), Theme.dp(this, 9),
-                    Theme.dp(this, 14), Theme.dp(this, 9));
-            Theme.margins(chip, this, 0, 0, 8, 0);
-            chips.addView(chip);
-        }
-        chipScroll.addView(chips);
-        panel.addView(chipScroll);
-
-        // Yellow banner: Editing <mode> only
-        LinearLayout banner = Theme.col(this);
-        banner.setBackground(Theme.panel(this, Theme.WARN_BG, 14, Theme.WARN)); // dark amber
-        banner.setPadding(Theme.dp(this, 14), Theme.dp(this, 10),
-                Theme.dp(this, 14), Theme.dp(this, 10));
-        TextView bTitle = Theme.text(this, "Editing " + m.name + " only",
-                14, Theme.WARN, true);
-        bTitle.setSingleLine(true);
-        banner.addView(bTitle);
-        banner.addView(Theme.text(this, "Other modes are unaffected.",
-                12, Theme.SUB, false));
-        Theme.margins(banner, this, 0, 12, 0, 4);
-        panel.addView(banner);
-
-        // POSITION: Left/Right group selector + D-pad + X/Y steppers
-        panel.addView(adjustSection("POSITION"));
-        LinearLayout groupSel = Theme.row(this);
-        groupSel.setBackground(Theme.panel(this, Theme.PANEL3, 999, 0));
-        groupSel.setPadding(Theme.dp(this, 3), Theme.dp(this, 3),
-                Theme.dp(this, 3), Theme.dp(this, 3));
-        String[] groupNames = {"Left group", "Center group", "Right group"};
-        for (int g = 0; g < 3; g++) {
-            final int gg = g;
-            TextView t = Theme.pillButton(this, groupNames[g],
-                    adjustGroup == g, v -> {
-                        adjustGroup = gg;
-                        adjustLeftGroup = gg == Store.Mode.GROUP_LEFT;
-                        rebuildAdjust(panel);
-                    });
-            t.setTextSize(12.5f);
-            groupSel.addView(t, Theme.lpW(this, 1));
-        }
-        Theme.margins(groupSel, this, 0, 0, 0, 12);
-        panel.addView(groupSel);
-        LinearLayout posRow = Theme.row(this);
-        LinearLayout dpad = Theme.col(this);
-        dpad.setGravity(Gravity.CENTER_HORIZONTAL);
-        dpad.addView(dpadBtn("up", 0, -1));
-        LinearLayout mid = Theme.row(this);
-        mid.addView(dpadBtn("left", -1, 0));
-        FrameLayout centre = new FrameLayout(this);
-        centre.setBackground(Theme.panel(this, Theme.PANEL2, 16, 0));
-        View dot = Theme.redDot(this, 8);
-        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(Theme.dp(this, 8), Theme.dp(this, 8));
-        dlp.gravity = Gravity.CENTER;
-        centre.addView(dot, dlp);
-        LinearLayout.LayoutParams centreLp = new LinearLayout.LayoutParams(Theme.dp(this, 52), Theme.dp(this, 52));
-        centreLp.setMargins(Theme.dp(this, 6), Theme.dp(this, 6), Theme.dp(this, 6), Theme.dp(this, 6));
-        mid.addView(centre, centreLp);
-        mid.addView(dpadBtn("right", 1, 0));
-        dpad.addView(mid, new LinearLayout.LayoutParams(Theme.dp(this, 168), ViewGroup.LayoutParams.WRAP_CONTENT));
-        dpad.addView(dpadBtn("down", 0, 1));
-        posRow.addView(dpad);
-
-        LinearLayout side = Theme.col(this);
-        Theme.margins(side, this, 18, 0, 0, 0);
-        side.addView(stepperRow(adjustGroup == Store.Mode.GROUP_LEFT
-                ? "Left X" : adjustGroup == Store.Mode.GROUP_CENTER
-                ? "Center X" : "Right X", true));
-        side.addView(stepperRow("Y", false));
-        TextView stepLabel = Theme.text(this, "STEP SIZE", 10, Theme.FAINT, true);
-        stepLabel.setLetterSpacing(0.18f);
-        Theme.margins(stepLabel, this, 0, 12, 0, 6);
-        side.addView(stepLabel);
-        LinearLayout steps = Theme.row(this);
-        steps.setBackground(Theme.panel(this, Theme.PANEL3, 999, 0));
-        steps.setPadding(Theme.dp(this, 3), Theme.dp(this, 3), Theme.dp(this, 3), Theme.dp(this, 3));
-        for (int sv : new int[]{1, 5, 10}) {
-            TextView t = Theme.pillButton(this, String.valueOf(sv), sv == stepSize, v -> {
-                stepSize = sv;
-                for (int i = 0; i < steps.getChildCount(); i++) {
-                    TextView c = (TextView) steps.getChildAt(i);
-                    boolean sel = c.getText().toString().equals(String.valueOf(sv));
-                    c.setBackground(UiFactory.rippleBg(this, sel ? Theme.ACCENT : Theme.PANEL2, 999, 0));
-                    c.setTextColor(sel ? Theme.DARK : Theme.TEXT);
-                }
-            });
-            t.setTextSize(12.5f);
-            steps.addView(t, Theme.lpW(this, 1));
-        }
-        side.addView(steps);
-        TextView hint = Theme.text(this, adjustGroup == Store.Mode.GROUP_LEFT
-                ? "Left edge stays still · text grows right · tap value to type"
-                : adjustGroup == Store.Mode.GROUP_CENTER
-                ? "Centre stays still · grows both sides · X 0 = screen centre"
-                : "Right edge stays still · text grows left · tap value to type",
-                11.5f, Theme.FAINT, false);
-        Theme.margins(hint, this, 0, 10, 0, 0);
-        side.addView(hint);
-        posRow.addView(side, Theme.lpW(this, 1));
-        panel.addView(posRow);
-
-        LinearLayout dragRow = Theme.row(this);
-        dragRow.setGravity(Gravity.CENTER_VERTICAL);
-        Theme.margins(dragRow, this, 0, 14, 0, 0);
-        LinearLayout dragTexts = Theme.col(this);
-        dragTexts.addView(Theme.text(this, "Draggable overlay (" + m.name + ")", 14, Theme.TEXT, false));
-        dragTexts.addView(Theme.text(this, "Off = touch-through, no accidental moves", 11.5f, Theme.FAINT, false));
-        dragRow.addView(dragTexts, Theme.lpW(this, 1));
-        Theme.ToggleView dragSwitch = Theme.toggle(this, m.draggable);
-        dragSwitch.setContentDescription("Draggable overlay");
-        dragSwitch.setOnCheckedChangeListener((v, on) -> {
-            m.draggable = on; saveEdit();
-        });
-        dragRow.addView(dragSwitch);
-        panel.addView(dragRow);
-
-        // TEXT: size / spacing / letter spacing / font, this mode only
-        panel.addView(adjustSection("TEXT"));
-        panel.addView(sliderRow("Text size", m.textSize, 6, 20, 0.1f, v -> {
-            m.textSize = v; saveEdit();
-        }));
-        panel.addView(sliderRow("Label spacing", m.spacing, 0, 32, 1f, v -> {
-            m.spacing = Math.round(v); saveEdit();
-        }));
-        panel.addView(sliderRow("Letter spacing", m.letterSpacing * 100, 0, 20, 1f, v -> {
-            m.letterSpacing = v / 100f; saveEdit();
-        }));
-        LinearLayout fontRow = Theme.row(this);
-        Theme.margins(fontRow, this, 0, 12, 0, 0);
-        TextView fontLabel = Theme.text(this, "Font", 13.5f, Theme.TEXT, false);
-        Theme.margins(fontLabel, this, 0, 0, 10, 8);
-        fontRow.addView(fontLabel);
-        for (String f : new String[]{"Mono", "Default", "Condensed", "Rounded", "Serif", "Bold"}) {
-            TextView chip = Theme.pillButton(this, f, f.equals(m.font), v -> {
-                m.font = f; saveEdit(); rebuildAdjust(panel);
-            });
-            Theme.margins(chip, this, 0, 0, 8, 8);
-            fontRow.addView(chip);
-        }
-        panel.addView(wrapRow(fontRow));
-
-        // STYLE: opacity / interval / outline / shadow, this mode only
-        panel.addView(adjustSection("STYLE"));
-        panel.addView(sliderRow("Opacity", m.opacity, 20, 100, 1f, v -> {
-            m.opacity = Math.round(v); saveEdit();
-        }));
-        panel.addView(sliderRow("Update interval (s)", m.intervalMs / 1000f, 0.5f, 5f, 0.5f, v -> {
-            m.intervalMs = Math.round(v * 1000); saveEdit();
-        }));
-        panel.addView(fxRow("Outline strength", m.outlineOn, m.outlineStrength,
-                (on, strength) -> { m.outlineOn = on; m.outlineStrength = strength; saveEdit(); }));
-        panel.addView(fxRow("Shadow strength", m.shadowOn, m.shadowStrength,
-                (on, strength) -> { m.shadowOn = on; m.shadowStrength = strength; saveEdit(); }));
-
-        LinearLayout copyRow = Theme.row(this);
-        Theme.margins(copyRow, this, 0, 14, 0, 0);
-        copyRow.addView(actionBtn("Copy style from mode", v -> copyAdjustDialog(panel)), actLp());
-        copyRow.addView(actionBtn("Copy labels from mode", v -> copyLabelsDialog()), actLpLast());
-        panel.addView(copyRow);
-
-        // Preview is pinned at the top of the sheet (showAdjustSheet),
-        // not repeated here.
-        TextView saved = Theme.text(this, "Saved to: " + m.name + " only",
-                11.5f, Theme.FAINT, false);
-        Theme.margins(saved, this, 2, 8, 0, 0);
-        panel.addView(saved);
-
-        LinearLayout actions = Theme.row(this);
-        Theme.margins(actions, this, 0, 14, 0, 0);
-        actions.addView(actionBtn("Reset", v -> {
-            resetModeStyle(m); saveEdit(); rebuildAdjust(panel);
-        }), actLp());
-        TextView done = Theme.pillButton(this, "Done", true, v -> {
-            if (adjustDialog != null) adjustDialog.dismiss();
-        });
-        done.setPadding(Theme.dp(this, 10), Theme.dp(this, 9), Theme.dp(this, 10), Theme.dp(this, 9));
-        actions.addView(done, actLpLast());
-        panel.addView(actions);
-    }
-    void resetModeStyle(Store.Mode m) {
-        m.x = "landscape".equals(m.type) ? 2420 : 1070; m.y = 4;
-        m.leftX = 8; m.leftY = 4; m.centerX = 0; m.centerY = 4;
-        m.textSize = 10f; m.spacing = 8; m.letterSpacing = 0.02f;
-        m.opacity = 100; m.font = "Default"; m.draggable = true;
-        m.outlineOn = true; m.shadowOn = true;
-        m.outlineStrength = 70; m.shadowStrength = 70;
-        m.intervalMs = "gaming".equals(m.type) ? 1000
-                : "charging".equals(m.type) ? 5000 : 2000;
-    }
-    interface FxListener { void onFx(boolean on, int strength); }
-    View fxRow(String label, boolean on, int strength, FxListener listener) {
-        LinearLayout row = Theme.col(this);
-        Theme.margins(row, this, 0, 10, 0, 0);
-        LinearLayout head = Theme.row(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(Theme.text(this, label, 13.5f, Theme.TEXT, false), Theme.lpW(this, 1));
-        TextView val = Theme.text(this, strength + "%", 13.5f, Theme.TEXT, true);
-        Theme.margins(val, this, 0, 0, 12, 0);
-        head.addView(val);
-        Theme.ToggleView sw = Theme.toggle(this, on);
-        sw.setContentDescription(label);
-        head.addView(sw);
-        row.addView(head);
-        SeekBar bar = new SeekBar(this);
-        bar.setContentDescription(label);
-        bar.setMinimumHeight(Theme.dp(this, UiFactory.MIN_TOUCH_DP));
-        bar.setMax(100); bar.setProgress(TextFx.clampStrength(strength));
-        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Theme.ACCENT));
-        bar.setThumbTintList(android.content.res.ColorStateList.valueOf(Theme.ACCENT));
-        bar.setPadding(0, Theme.dp(this, 4), 0, 0);
-        final boolean[] state = {on};
-        sw.setOnCheckedChangeListener((v, isOn) -> {
-            state[0] = isOn;
-            listener.onFx(isOn, bar.getProgress());
-        });
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
-                val.setText(p + "%");
-                if (fromUser) listener.onFx(state[0], p);
-            }
-            @Override public void onStartTrackingTouch(SeekBar sb) {}
-            @Override public void onStopTrackingTouch(SeekBar sb) {}
-        });
-        row.addView(bar, Theme.full());
-        return row;
-    }
-
-    void rebuildAdjust(LinearLayout panel) {
-        ViewParent vp = panel.getParent();
-        if (vp instanceof LinearLayout) {
-            LinearLayout host2 = (LinearLayout) vp;
-            int idx = host2.indexOfChild(panel);
-            host2.removeView(panel);
-            LinearLayout holder = Theme.col(this);
-            host2.addView(holder, idx);
-            buildAdjust(holder);
-            updatePreview();
-        }
-    }
-    int adjustX(Store.Mode m) {
-        return adjustGroup == Store.Mode.GROUP_LEFT ? m.leftX
-                : adjustGroup == Store.Mode.GROUP_CENTER ? m.centerX : m.x;
-    }
-    int adjustY(Store.Mode m) {
-        return adjustGroup == Store.Mode.GROUP_LEFT ? m.leftY
-                : adjustGroup == Store.Mode.GROUP_CENTER ? m.centerY : m.y;
-    }
-    void setAdjustXY(Store.Mode m, int x, int y) {
-        int screenW = getResources().getDisplayMetrics().widthPixels;
-        x = Math.max(0, Math.min(screenW, x)); y = Math.max(0, y);
-        if (adjustGroup == Store.Mode.GROUP_LEFT) { m.leftX = x; m.leftY = y; }
-        else if (adjustGroup == Store.Mode.GROUP_CENTER) {
-            m.centerX = x; m.centerY = y;
-        } else { m.x = x; m.y = y; }
-    }
-    void moveBy(int dx, int dy) {
-        Store.Mode m = editMode();
-        int cx = adjustX(m);
-        if (adjustGroup == Store.Mode.GROUP_CENTER && cx == 0)
-            cx = getResources().getDisplayMetrics().widthPixels / 2;
-        setAdjustXY(m, cx + dx, adjustY(m) + dy);
-        saveEdit();
-        refreshStepperValues();
-    }
-    TextView xValueView, yValueView;
-    void refreshStepperValues() {
-        Store.Mode m = editMode();
-        if (xValueView != null) xValueView.setText(String.valueOf(adjustX(m)));
-        if (yValueView != null) yValueView.setText(String.valueOf(adjustY(m)));
-        if (xyText != null) xyText.setText("Left X " + m.leftX + " Y " + m.leftY
-                + "   Center X " + m.centerX + " Y " + m.centerY
-                + "   Right X " + m.x + " Y " + m.y);
-    }
-    View stepperRow(String axis, boolean isX) {
-        Store.Mode m = editMode();
-        LinearLayout row = Theme.row(this);
-        Theme.margins(row, this, 0, 0, 0, 8);
-        TextView label = Theme.text(this, axis, 15, Theme.TEXT, true);
-        Theme.margins(label, this, 0, 0, 10, 0);
-        row.addView(label);
-        TextView minus = Theme.smallButton(this, "−", v -> {});
-        minus.setContentDescription("Decrease " + axis);
-        minus.setTextSize(16);
-        attachHoldRepeat(minus,
-                () -> moveBy(isX ? -stepSize : 0, isX ? 0 : -stepSize));
-        row.addView(minus, new LinearLayout.LayoutParams(Theme.dp(this, 48), Theme.dp(this, 48)));
-        TextView value = Theme.text(this, String.valueOf(isX
-                ? adjustX(m) : adjustY(m)), 16, Theme.TEXT, true);
-        value.setGravity(Gravity.CENTER);
-        value.setBackground(Theme.panel(this, Theme.PANEL2, 14, 0));
-        value.setPadding(Theme.dp(this, 8), Theme.dp(this, 10), Theme.dp(this, 8), Theme.dp(this, 10));
-        UiFactory.clickable(value, axis + " value, tap to type");
-        value.setBackground(UiFactory.rippleBg(this, Theme.PANEL2, 14, 0));
-        value.setOnClickListener(v -> typePosition(isX));
-        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        vlp.setMargins(Theme.dp(this, 6), 0, Theme.dp(this, 6), 0);
-        row.addView(value, vlp);
-        if (isX) xValueView = value; else yValueView = value;
-        TextView plus = Theme.smallButton(this, "+", v -> {});
-        plus.setContentDescription("Increase " + axis);
-        plus.setTextSize(16);
-        attachHoldRepeat(plus,
-                () -> moveBy(isX ? stepSize : 0, isX ? 0 : stepSize));
-        row.addView(plus, new LinearLayout.LayoutParams(Theme.dp(this, 48), Theme.dp(this, 48)));
-        return row;
-    }
-    void typePosition(boolean isX) {
-        Store.Mode m = editMode();
-        EditText input = new EditText(this);
-        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        input.setText(String.valueOf(isX ? adjustX(m) : adjustY(m)));
-        input.setSelection(input.getText().length());
-        new AlertDialog.Builder(this).setTitle(isX
-                        ? (adjustGroup == Store.Mode.GROUP_LEFT
-                                ? "Left group X (left edge)"
-                           : adjustGroup == Store.Mode.GROUP_CENTER
-                                ? "Center group X (0 = screen centre)"
-                                : "Overlay right-edge X")
-                        : (adjustGroup == Store.Mode.GROUP_LEFT ? "Left group Y"
-                           : adjustGroup == Store.Mode.GROUP_CENTER
-                                ? "Center group Y" : "Overlay Y position"))
-                .setView(input)
-                .setPositiveButton("Set", (d, w) -> {
-                    try {
-                        int v = Math.max(0, Integer.parseInt(input.getText().toString().trim()));
-                        if (isX) setAdjustXY(m, v, adjustY(m));
-                        else setAdjustXY(m, adjustX(m), v);
-                        saveEdit(); refreshStepperValues();
-                    } catch (Exception ignored) {}
-                }).setNegativeButton("Cancel", null).show();
-    }
-    /** D-pad button: tap = one step, hold = repeat. */
-    View dpadBtn(String kind, int dx, int dy) {
-        FrameLayout btn = new FrameLayout(this);
-        btn.setBackground(UiFactory.rippleBg(this, Theme.PANEL2, 16, 0));
-        UiFactory.clickable(btn, "Move " + kind);
-        Theme.IconView icon = new Theme.IconView(this, kind, Theme.TEXT);
-        icon.strokeDp = 2.2f;
-        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Theme.dp(this, 26), Theme.dp(this, 26));
-        ip.gravity = Gravity.CENTER;
-        btn.addView(icon, ip);
-        btn.setLayoutParams(new LinearLayout.LayoutParams(Theme.dp(this, 52), Theme.dp(this, 52)));
-        final Handler repeat = new Handler(Looper.getMainLooper());
-        final Runnable[] task = new Runnable[1];
-        task[0] = () -> {
-            moveBy(dx * stepSize, dy * stepSize);
-            repeat.postDelayed(task[0], 90);
-        };
-        btn.setOnTouchListener((v, e) -> {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    v.getParent().requestDisallowInterceptTouchEvent(true);
-                    UiFactory.tick(v);
-                    moveBy(dx * stepSize, dy * stepSize);
-                    repeat.postDelayed(task[0], 380);
-                    return true;
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    repeat.removeCallbacks(task[0]);
-                    v.getParent().requestDisallowInterceptTouchEvent(false);
-                    return true;
-            }
-            return false;
-        });
-        return btn;
-    }
-    interface SliderListener { void onValue(float v); }
-    View sliderRow(String label, float value, float min, float max, float step, SliderListener listener) {
-        LinearLayout row = Theme.col(this);
-        Theme.margins(row, this, 0, 10, 0, 0);
-        LinearLayout head = Theme.row(this);
-        head.addView(Theme.text(this, label, 13.5f, Theme.TEXT, false), Theme.lpW(this, 1));
-        TextView val = Theme.text(this, formatSlider(value, step), 13.5f, Theme.TEXT, true);
-        head.addView(val);
-        row.addView(head);
-        SeekBar bar = new SeekBar(this);
-        bar.setContentDescription(label);
-        bar.setMinimumHeight(Theme.dp(this, UiFactory.MIN_TOUCH_DP));
-        bar.setMax(Math.round((max - min) / step));
-        bar.setProgress(Math.round((value - min) / step));
-        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Theme.ACCENT));
-        bar.setThumbTintList(android.content.res.ColorStateList.valueOf(Theme.ACCENT));
-        bar.setPadding(0, Theme.dp(this, 4), 0, 0);
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                float v = min + p * step;
-                val.setText(formatSlider(v, step));
-                if (fromUser) listener.onValue(v);
-            }
-            @Override public void onStartTrackingTouch(SeekBar s) {}
-            @Override public void onStopTrackingTouch(SeekBar s) {}
-        });
-        row.addView(bar, Theme.full());
-        return row;
-    }
-    String formatSlider(float v, float step) {
-        return step < 1 ? Battery.trim(v, 1) : String.valueOf(Math.round(v));
-    }
-    void copyLabelsDialog() {
-        List<Store.Mode> others = new ArrayList<>();
-        for (Store.Mode m : store.modes) if (!m.id.equals(editModeId)) others.add(m);
-        String[] names = new String[others.size()];
-        for (int i = 0; i < others.size(); i++) names[i] = others.get(i).name;
-        new AlertDialog.Builder(this).setTitle("Copy labels from")
-                .setItems(names, (d, w) -> {
-                    editMode().labels = new ArrayList<>(others.get(w).labels);
-                    editMode().leftLabels = new ArrayList<>(others.get(w).leftLabels);
-                    editMode().centerLabels = new ArrayList<>(others.get(w).centerLabels);
-                    saveEdit();
-                    if (!adjustOpen) showTab(tab, false);
-                }).show();
-    }
-    void copyAdjustDialog(LinearLayout panel) {
-        List<Store.Mode> others = new ArrayList<>();
-        for (Store.Mode m : store.modes) if (!m.id.equals(editModeId)) others.add(m);
-        String[] names = new String[others.size()];
-        for (int i = 0; i < others.size(); i++) names[i] = others.get(i).name;
-        new AlertDialog.Builder(this).setTitle("Copy style from")
-                .setItems(names, (d, w) -> {
-                    editMode().copyStyleFrom(others.get(w));
-                    saveEdit(); rebuildAdjust(panel);
-                }).show();
-    }
-
-    void buildLabelList(LinearLayout host) {
-        labelValueViews.clear(); labelRowViews.clear(); labelSwitchViews.clear(); labelColorDots.clear();
-        Store.Mode m = editMode();
-        Battery b = new Battery(this);
-        boolean granted = store.preciseGranted();
-        String q = labelSearch.trim().toLowerCase(Locale.US);
-        // Per mode: Left / Center / Right groups, each own order.
-        addGroupSection(host, "Left group", m.leftLabels,
-                Store.Mode.GROUP_LEFT, q, b, granted);
-        addGroupSection(host, "Center group", m.centerLabels,
-                Store.Mode.GROUP_CENTER, q, b, granted);
-        addGroupSection(host, "Right group", m.labels,
-                Store.Mode.GROUP_RIGHT, q, b, granted);
-        List<String> available = new ArrayList<>();
-        for (Labels.Def d : Labels.ALL)
-            if (!m.isShown(d.id) && matches(d.id, q)) available.add(d.id);
-        LinearLayout availHead = Theme.row(this);
-        availHead.addView(Theme.text(this, "Available", 16, Theme.TEXT, true), Theme.lpW(this, 1));
-        availHead.addView(Theme.text(this, String.valueOf(
-                Math.max(0, Labels.ALL.size() - m.shownCount())),
-                12.5f, Theme.FAINT, false));
-        Theme.margins(availHead, this, 2, 0, 0, 10);
-        host.addView(availHead);
-        LinearLayout availCard = Theme.col(this);
-        availCard.setBackground(Theme.panel(this, Theme.PANEL, 24, 0));
-        availCard.setPadding(Theme.dp(this, 8), Theme.dp(this, 6), Theme.dp(this, 8), Theme.dp(this, 6));
-        LinearLayout availList = Theme.col(this);
-        if (available.isEmpty())
-            availList.addView(emptyRow(q.isEmpty() ? "All labels shown" : "No available labels match"));
-        for (String id : available)
-            availList.addView(labelRow(id, false, Store.Mode.GROUP_RIGHT,
-                    b, granted, availList));
-        availCard.addView(availList);
-        host.addView(availCard);
-    }
-    void addGroupSection(LinearLayout host, String title, List<String> group,
-                         int groupIdx, String q, Battery b, boolean granted) {
-        Store.Mode m = editMode();
-        List<String> shown = new ArrayList<>();
-        for (String id : group) if (matches(id, q)) shown.add(id);
-        LinearLayout head = Theme.row(this);
-        head.addView(Theme.text(this, title, 16, Theme.TEXT, true), Theme.lpW(this, 1));
-        head.addView(Theme.text(this, group.size() + " labels · "
-                + (groupIdx == Store.Mode.GROUP_LEFT
-                        ? "Left X " + m.leftX + " Y " + m.leftY
-                   : groupIdx == Store.Mode.GROUP_CENTER
-                        ? "Center X " + m.centerX + " Y " + m.centerY
-                        : "Right X " + m.x + " Y " + m.y),
-                12.5f, Theme.FAINT, false));
-        Theme.margins(head, this, 2, 0, 0, 10);
-        host.addView(head);
-        LinearLayout card = Theme.col(this);
-        card.setBackground(Theme.panel(this, Theme.PANEL, 24, 0));
-        card.setPadding(Theme.dp(this, 8), Theme.dp(this, 6), Theme.dp(this, 8), Theme.dp(this, 6));
-        Theme.margins(card, this, 0, 0, 0, 18);
-        LinearLayout list = Theme.col(this);
-        list.setTag(groupIdx == Store.Mode.GROUP_LEFT ? "left_label_list"
-                : groupIdx == Store.Mode.GROUP_CENTER ? "center_label_list"
-                : "right_label_list");
-        if (shown.isEmpty())
-            list.addView(emptyRow(q.isEmpty()
-                    ? "No labels in " + title
-                            + " · use To L / To C / To R on a label"
-                    : "No " + title + " labels match"));
-        for (String id : shown)
-            list.addView(labelRow(id, true, groupIdx, b, granted, list));
-        card.addView(list);
-        host.addView(card);
-    }
-    boolean matches(String id, String q) {
-        if (q.isEmpty()) return true;
-        Labels.Def d = Labels.BY_ID.get(id);
-        return d != null && (d.name.toLowerCase(Locale.US).contains(q) || id.contains(q));
-    }
-    View emptyRow(String s) {
-        TextView t = Theme.text(this, s, 13.5f, Theme.FAINT, false);
-        t.setPadding(Theme.dp(this, 12), Theme.dp(this, 14), Theme.dp(this, 12), Theme.dp(this, 14));
-        return t;
-    }
-    String labelIcon(String id) {
-        if (id.contains("temp") || id.contains("thermal") || id.contains("hottest")) return "temp";
-        if (id.contains("time") || id.contains("elapsed") || id.contains("uptime") || id.equals("date")) return "clock";
-        if (id.contains("network")) return "refresh";
-        if (id.contains("health") || id.contains("wear")) return "heart";
-        if (id.contains("batt") || id.contains("mah") || id.contains("cycles") || id.contains("design")) return "battery";
-        if (id.contains("power") || id.contains("volt") || id.contains("charge") || id.contains("protocol")
-                || id.contains("pd_") || id.contains("drain")) return "bolt";
-        if (id.contains("fps") || id.contains("frame") || id.contains("gpu") || id.contains("low1")) return "game";
-        if (id.equals("lyrics")) return "music";
-        return "sliders";
-    }
-    View labelRow(String id, boolean shown, int groupIdx, Battery b, boolean granted, LinearLayout list) {
-        Store.Mode m = editMode();
-        Labels.Def def = Labels.BY_ID.get(id);
-        if (def == null) return emptyRow(id);
-        boolean dimmed = def.precise && !granted;
-        LinearLayout row = Theme.row(this);
-        row.setTag(id);
-        row.setPadding(Theme.dp(this, 4), Theme.dp(this, 6), Theme.dp(this, 8), Theme.dp(this, 6));
-        if (dimmed) row.setAlpha(0.45f);
-        Theme.IconView handle = new Theme.IconView(this, "drag", Theme.FAINT);
-        row.addView(handle, new LinearLayout.LayoutParams(Theme.dp(this, 18), Theme.dp(this, 38)));
-        FrameLayout iconBox = new FrameLayout(this);
-        iconBox.setBackground(Theme.panel(this, Theme.PANEL2, 12, 0));
-        Theme.IconView icon = new Theme.IconView(this, labelIcon(id), Theme.SUB);
-        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(Theme.dp(this, 20), Theme.dp(this, 20));
-        ip.gravity = Gravity.CENTER;
-        iconBox.addView(icon, ip);
-        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(Theme.dp(this, 32), Theme.dp(this, 32));
-        boxLp.setMargins(Theme.dp(this, 2), 0, Theme.dp(this, 7), 0);
-        row.addView(iconBox, boxLp);
-        LinearLayout texts = Theme.col(this);
-        TextView name = Theme.text(this, def.name + (def.precise ? " (Shizuku/Root)" : ""), 14, Theme.TEXT, false);
-        // Wrap instead of clipping behind the move pill (v1.9.1):
-        // full label name stays visible at large font scales.
-        name.setSingleLine(false);
-        name.setMaxLines(2);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(name);
-        String value = editorValue(id, b, granted);
-        int labelColor = LabelColors.resolve(this, store, id);
-        TextView val = Theme.text(this, value, 12.5f,
-                LabelColors.DEFAULT.equals(store.labelColorMode(id))
-                        ? Theme.SUB : labelColor, false);
-        val.setSingleLine(true);
-        val.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(val);
-        row.addView(texts, Theme.lpW(this, 1));
-        labelValueViews.put(id, val);
-        labelRowViews.put(id, row);
-        if (shown) {
-            // Move between Left/Center/Right (tap cycles To C/R/L)
-            int nextGroup = (groupIdx + 1) % 3;
-            TextView moveBtn = Theme.text(this,
-                    nextGroup == Store.Mode.GROUP_LEFT ? "To L"
-                    : nextGroup == Store.Mode.GROUP_CENTER ? "To C" : "To R",
-                    12, Theme.ACCENT, true);
-            moveBtn.setGravity(Gravity.CENTER);
-            moveBtn.setBackground(UiFactory.compactBg(this, Theme.PANEL2, 999, 0, 3, 9));
-            UiFactory.clickable(moveBtn, "Move " + Labels.name(id)
-                    + " to next group");
-            moveBtn.setOnClickListener(v -> {
-                editMode().moveToGroup(id, nextGroup);
-                saveEdit();
-                rebuildLabelListOnly();
-            });
-            LinearLayout.LayoutParams moveLp = new LinearLayout.LayoutParams(
-                    Theme.dp(this, 48), Theme.dp(this, 48));
-            moveLp.setMargins(0, 0, Theme.dp(this, 1), 0);
-            row.addView(moveBtn, moveLp);
-        }
-        // Animation option inside each label: ON/OFF, type, speed, preview
-        TextView animBtn = Theme.text(this, "↻", 17,
-                store.labelAnimation(id).active() ? Theme.ACCENT_DIS : Theme.FAINT, true);
-        animBtn.setGravity(Gravity.CENTER);
-        animBtn.setOnClickListener(v -> showLabelAnimationDialog(id));
-        UiFactory.clickable(animBtn, Labels.name(id) + " animation");
-        animBtn.setForeground(UiFactory.rippleFg(this, 12));
-        row.addView(animBtn, new LinearLayout.LayoutParams(
-                Theme.dp(this, 34), Theme.dp(this, 48)));
-        // Colour dot: tap to choose Default / Dynamic / Custom for this label
-        FrameLayout dotBox = new FrameLayout(this);
-        View dot = new View(this);
-        dot.setBackground(Theme.panel(this, labelColor, 999, Theme.BORDER_SOFT));
-        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
-                Theme.dp(this, 16), Theme.dp(this, 16));
-        dotLp.gravity = Gravity.CENTER;
-        dotBox.addView(dot, dotLp);
-        labelColorDots.put(id, dot);
-        dotBox.setOnClickListener(v -> showLabelColorDialog(id));
-        UiFactory.clickable(dotBox, Labels.name(id) + " colour");
-        dotBox.setForeground(UiFactory.rippleFg(this, 999));
-        LinearLayout.LayoutParams dotBoxLp = new LinearLayout.LayoutParams(
-                Theme.dp(this, 30), Theme.dp(this, 48));
-        row.addView(dotBox, dotBoxLp);
-        Theme.ToggleView sw = Theme.toggle(this, shown);
-        sw.setContentDescription(Labels.name(id) + " label");
-        labelSwitchViews.put(id, sw);
-        sw.setEnabled(!dimmed || shown); // can always toggle OFF while dimmed
-        sw.setOnCheckedChangeListener((v, on) -> {
-            if (on) {
-                if (!m.isShown(id))
-                    ("lyrics".equals(id) ? m.centerLabels : m.labels).add(id);
-            } else m.removeLabel(id);
-            saveEdit();
-            rebuildLabelListOnly();
-        });
-        row.addView(sw);
-        // Invisible 48dp targets for the compact controls; visuals
-        // and layout stay small so the name is never overlapped.
-        UiFactory.expandTouch(row, animBtn, 48, 48);
-        UiFactory.expandTouch(row, dotBox, 48, 48);
-        if (dimmed) row.setOnClickListener(v -> shizukuTap());
-        if (shown) attachDragSort(list, row, handle, groupIdx);
-        return row;
-    }
-
-    /** True drag-to-sort: row follows finger, siblings shift, reorder on release. */
-    void attachDragSort(LinearLayout list, View row, View handle, int groupIdx) {
-        handle.setOnTouchListener(new View.OnTouchListener() {
-            float downY; int startIndex; int rowH; String movedId; boolean dragging;
-            @Override public boolean onTouch(View v, MotionEvent e) {
-                switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        downY = e.getRawY();
-                        startIndex = list.indexOfChild(row);
-                        movedId = row.getTag() instanceof String
-                                ? (String) row.getTag() : null;
-                        dragging = startIndex >= 0 && movedId != null;
-                        rowH = row.getHeight();
-                        row.setElevation(Theme.dp(MainActivity.this, 10));
-                        row.setBackground(Theme.panel(MainActivity.this,
-                                Theme.PANEL2, 18, Theme.ACCENT));
-                        v.getParent().requestDisallowInterceptTouchEvent(true);
-                        // also stop the page ScrollView stealing the drag
-                        ViewParent p = list.getParent();
-                        while (p != null) { p.requestDisallowInterceptTouchEvent(true); p = p.getParent(); }
-                        return true;
-                    case MotionEvent.ACTION_MOVE: {
-                        float dy = e.getRawY() - downY;
-                        row.setTranslationY(dy);
-                        int shift = rowH > 0 ? Math.round(dy / rowH) : 0;
-                        for (int i = 0; i < list.getChildCount(); i++) {
-                            View child = list.getChildAt(i);
-                            if (child == row) continue;
-                            float target = 0;
-                            if (shift > 0 && i > startIndex && i <= startIndex + shift) target = -rowH;
-                            if (shift < 0 && i < startIndex && i >= startIndex + shift) target = rowH;
-                            child.setTranslationY(target);
-                        }
-                        return true;
-                    }
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL: {
-                        // Crash fix: never trust the DOWN-time index — the
-                        // list may have been rebuilt mid-drag. Re-find the
-                        // moved label in the CURRENT children; if it is
-                        // gone, just reset transforms and bail out safely.
-                        float dy = e.getRawY() - downY;
-                        int shift = rowH > 0 ? Math.round(dy / rowH) : 0;
-                        List<String> visual = new ArrayList<>();
-                        for (int i = 0; i < list.getChildCount(); i++) {
-                            Object tag = list.getChildAt(i).getTag();
-                            visual.add(tag instanceof String ? (String) tag : null);
-                            list.getChildAt(i).setTranslationY(0f);
-                        }
-                        int cur = movedId != null ? visual.indexOf(movedId) : -1;
-                        boolean wasDragging = dragging;
-                        dragging = false; movedId = null;
-                        if (!wasDragging || cur < 0) return true;
-                        Store.Mode m = editMode();
-                        List<String> reordered = LabelOrder.reorder(
-                                m.groupList(groupIdx), visual, cur, shift);
-                        if (groupIdx == Store.Mode.GROUP_LEFT)
-                            m.leftLabels = reordered;
-                        else if (groupIdx == Store.Mode.GROUP_CENTER)
-                            m.centerLabels = reordered;
-                        else m.labels = reordered;
-                        saveEdit();
-                        // Defer rebuild until this touch dispatch finishes:
-                        // removing the touched row mid-dispatch can crash.
-                        row.post(() -> rebuildLabelListOnly());
-                        return true;
-                    }
-                }
-                return false;
-            }
-        });
-    }
-
-    /** Per-label colour: Default / Dynamic system / Custom (palette, RGB
-     *  sliders, hex). Global per label id across modes; applies live to
-     *  overlay + preview, persisted and exported. */
-    void showLabelColorDialog(String id) {
-        Labels.Def def = Labels.BY_ID.get(id);
-        if (def == null) return;
-        ScrollView scroll = new ScrollView(this);
-        UiFactory.scrollable(scroll);
-        LinearLayout host = Theme.col(this);
-        host.setBackground(Theme.panel(this, Theme.PANEL3, 28, 0));
-        host.setPadding(Theme.dp(this, 18), Theme.dp(this, 18),
-                Theme.dp(this, 18), Theme.dp(this, 18));
-        host.addView(Theme.text(this, def.name + " colour", 18, Theme.TEXT, true));
-        TextView sub = Theme.text(this,
-                "Same colour in every mode · applies live", 12, Theme.FAINT, false);
-        Theme.margins(sub, this, 0, 4, 0, 12);
-        host.addView(sub);
-        final TextView sample = Theme.text(this,
-                editorValue(id, new Battery(this), store.preciseGranted()),
-                16, LabelColors.resolve(this, store, id), true);
-        sample.setSingleLine(true);
-        sample.setGravity(Gravity.RIGHT);
-        LinearLayout sampleCard = Theme.col(this);
-        sampleCard.setBackground(Theme.panel(this, Theme.PANEL2, 14, 0));
-        sampleCard.setPadding(Theme.dp(this, 12), Theme.dp(this, 10),
-                Theme.dp(this, 12), Theme.dp(this, 10));
-        sampleCard.addView(sample);
-        Theme.margins(sampleCard, this, 0, 0, 0, 14);
-        host.addView(sampleCard);
-
-        final String[] curMode = {store.labelColorMode(id)};
-        final int[] curColor = {LabelColors.CUSTOM.equals(curMode[0])
-                ? store.labelCustomColor(id)
-                : LabelColors.resolve(this, store, id)};
-        LinearLayout modeRow = Theme.row(this);
-        modeRow.setBackground(Theme.panel(this, Theme.PANEL2, 999, 0));
-        modeRow.setPadding(Theme.dp(this, 3), Theme.dp(this, 3),
-                Theme.dp(this, 3), Theme.dp(this, 3));
-        String[][] modeDefs = {{LabelColors.DEFAULT, "Default"},
-                {LabelColors.DYNAMIC, "Dynamic"}, {LabelColors.CUSTOM, "Custom"}};
-        final List<TextView> modePills = new ArrayList<>();
-        host.addView(modeRow);
-        TextView dynNote = Theme.text(this,
-                "Dynamic = Android system dynamic colour", 11.5f, Theme.FAINT, false);
-        Theme.margins(dynNote, this, 2, 8, 0, 0);
-        labelColorDynNote = dynNote;
-        host.addView(dynNote);
-
-        final LinearLayout customHost = Theme.col(this);
-        Theme.margins(customHost, this, 0, 12, 0, 0);
-        host.addView(customHost);
-        // Palette grid
-        for (int r = 0; r < LabelColors.PALETTE.length; r += 6) {
-            LinearLayout prow = Theme.row(this);
-            Theme.margins(prow, this, 0, 0, 0, 8);
-            for (int i = r; i < Math.min(r + 6, LabelColors.PALETTE.length); i++) {
-                final int c = LabelColors.PALETTE[i];
-                View sw = new View(this);
-                sw.setBackground(Theme.panel(this, c, 999, Theme.BORDER_SOFT));
-                LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
-                        Theme.dp(this, 34), Theme.dp(this, 34));
-                swLp.setMargins(0, 0, Theme.dp(this, 10), 0);
-                sw.setLayoutParams(swLp);
-                sw.setOnClickListener(v -> applyLabelColor(id, LabelColors.CUSTOM, c,
-                        curMode, curColor, modePills, modeDefs, customHost, sample));
-                prow.addView(sw);
-            }
-            customHost.addView(prow);
-        }
-        // RGB sliders
-        String[] channels = {"Red", "Green", "Blue"};
-        for (int ch = 0; ch < 3; ch++) {
-            final int channel = ch;
-            int initial = ch == 0 ? LabelColors.red(curColor[0])
-                    : ch == 1 ? LabelColors.green(curColor[0]) : LabelColors.blue(curColor[0]);
-            customHost.addView(sliderRow(channels[ch], initial, 0, 255, 1f, v -> {
-                int c = curColor[0];
-                int nc = LabelColors.rgb(
-                        channel == 0 ? Math.round(v) : LabelColors.red(c),
-                        channel == 1 ? Math.round(v) : LabelColors.green(c),
-                        channel == 2 ? Math.round(v) : LabelColors.blue(c));
-                applyLabelColor(id, LabelColors.CUSTOM, nc,
-                        curMode, curColor, modePills, modeDefs, customHost, sample);
-            }));
-        }
-        // Hex entry
-        LinearLayout hexRow = Theme.row(this);
-        Theme.margins(hexRow, this, 0, 12, 0, 0);
-        EditText hex = new EditText(this);
-        hex.setSingleLine(true);
-        hex.setText(LabelColors.formatHex(curColor[0]));
-        hex.setTextColor(Theme.TEXT);
-        hex.setHint("#RRGGBB");
-        hex.setHintTextColor(Theme.FAINT);
-        hex.setBackground(Theme.panel(this, Theme.PANEL2, 14, 0));
-        hex.setPadding(Theme.dp(this, 12), Theme.dp(this, 10),
-                Theme.dp(this, 12), Theme.dp(this, 10));
-        labelColorHexView = hex;
-        hexRow.addView(hex, Theme.lpW(this, 1));
-        TextView hexApply = Theme.pillButton(this, "Apply hex", true, v -> {
-            Integer parsed = LabelColors.parseHex(hex.getText().toString());
-            if (parsed == null) { toast("Use #RRGGBB"); return; }
-            applyLabelColor(id, LabelColors.CUSTOM, parsed,
-                    curMode, curColor, modePills, modeDefs, customHost, sample);
-        });
-        Theme.margins(hexApply, this, 10, 0, 0, 0);
-        hexRow.addView(hexApply);
-        customHost.addView(hexRow);
-
-        for (String[] md : modeDefs) {
-            TextView pill = Theme.pillButton(this, md[1],
-                    md[0].equals(curMode[0]), v ->
-                    applyLabelColor(id, md[0], curColor[0],
-                            curMode, curColor, modePills, modeDefs, customHost, sample));
-            pill.setTextSize(12.5f);
-            modePills.add(pill);
-            modeRow.addView(pill, Theme.lpW(this, 1));
-        }
-        customHost.setVisibility(LabelColors.CUSTOM.equals(curMode[0])
-                ? View.VISIBLE : View.GONE);
-        dynNote.setVisibility(LabelColors.DYNAMIC.equals(curMode[0])
-                ? View.VISIBLE : View.GONE);
-
-        scroll.addView(host, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        AlertDialog dialog = new AlertDialog.Builder(this).setView(scroll)
-                .setPositiveButton("Done", null).create();
-        if (dialog.getWindow() != null)
-            dialog.getWindow().setBackgroundDrawable(
-                    Theme.panel(this, Theme.PANEL3, 28, 0));
-        dialog.show();
-        applyDialogBars(dialog);
-        if (landscapeAdjust && dialog.getWindow() != null
-                && Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController c = dialog.getWindow().getInsetsController();
-            if (c != null) c.hide(WindowInsets.Type.statusBars()
-                    | WindowInsets.Type.navigationBars());
-        }
-    }
-    void applyLabelColor(String id, String mode, int color, String[] curMode,
-            int[] curColor, List<TextView> modePills, String[][] modeDefs,
-            View customHost, TextView sample) {
-        curMode[0] = LabelColors.normalizeMode(mode);
-        curColor[0] = color;
-        store.setLabelColor(id, curMode[0], color);
-        int resolved = LabelColors.resolve(this, store, id);
-        sample.setTextColor(resolved);
-        View dot = labelColorDots.get(id);
-        if (dot != null) dot.setBackground(Theme.panel(this, resolved, 999, Theme.BORDER_SOFT));
-        TextView val = labelValueViews.get(id);
-        if (val != null) val.setTextColor(
-                LabelColors.DEFAULT.equals(curMode[0]) ? Theme.SUB : resolved);
-        for (int i = 0; i < modePills.size(); i++) {
-            boolean sel = modeDefs[i][0].equals(curMode[0]);
-            modePills.get(i).setBackground(Theme.pill(this, sel));
-            modePills.get(i).setTextColor(sel ? Theme.DARK : Theme.TEXT);
-        }
-        customHost.setVisibility(LabelColors.CUSTOM.equals(curMode[0])
-                ? View.VISIBLE : View.GONE);
-        if (labelColorDynNote != null) labelColorDynNote.setVisibility(
-                LabelColors.DYNAMIC.equals(curMode[0]) ? View.VISIBLE : View.GONE);
-        if (labelColorHexView != null && !labelColorHexView.hasFocus())
-            labelColorHexView.setText(LabelColors.formatHex(color));
-        lastPreviewKey = null;
-        updatePreview();
-        OverlayService.refreshNow();
-    }
-
-    /** Per-label sheet inside each label (v1.5.2-beta): tabs
-     *  Animation | Visibility, following the approved plan images.
-     *  Animation: ON/OFF, Auto-duration OR Value-change trigger,
-     *  Set animation OR Random pool (18 types), speed, Preview.
-     *  Visibility: hide condition for this label. Same in every mode. */
-    void showLabelAnimationDialog(String id) {
-        Labels.Def def = Labels.BY_ID.get(id);
-        if (def == null) return;
-        final LabelAnimations.Config cfg = store.labelAnimation(id);
-        final LabelVisibility.Config vis = store.labelVisibility(id);
-        ScrollView scroll = new ScrollView(this);
-        UiFactory.scrollable(scroll);
-        LinearLayout host = Theme.col(this);
-        host.setBackground(Theme.panel(this, Theme.PANEL3, 28, 0));
-        host.setPadding(Theme.dp(this, 18), Theme.dp(this, 18),
-                Theme.dp(this, 18), Theme.dp(this, 18));
-        host.addView(Theme.text(this, def.name, 18, Theme.TEXT, true));
-        TextView sub = Theme.text(this,
-                "This label only · every mode · others stay still",
-                12, Theme.FAINT, false);
-        Theme.margins(sub, this, 0, 4, 0, 12);
-        host.addView(sub);
-        String sampleText = metrics.value(id, new Battery(this));
-        if (sampleText == null || sampleText.isEmpty()) sampleText = def.name;
-        final OutlineTextView sample = new OutlineTextView(this);
-        sample.setText(sampleText);
-        sample.setTextSize(16);
-        sample.setTextColor(LabelColors.resolve(this, store, id));
-        sample.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        sample.setSingleLine(true);
-        sample.setGravity(Gravity.RIGHT);
-        sample.setCameraDistance(6000f * getResources().getDisplayMetrics().density);
-        LinearLayout sampleCard = Theme.col(this);
-        sampleCard.setBackground(Theme.panel(this, Theme.PANEL2, 14, 0));
-        sampleCard.setPadding(Theme.dp(this, 12), Theme.dp(this, 10),
-                Theme.dp(this, 12), Theme.dp(this, 10));
-        sampleCard.addView(sample);
-        Theme.margins(sampleCard, this, 0, 0, 0, 14);
-        host.addView(sampleCard);
-
-        // Time label only: format select (24h / 12h AM/PM / am/pm,
-        // with or without seconds), preview updates live.
-        if ("time".equals(id)) {
-            host.addView(sheetHead("TIME FORMAT"));
-            final List<TextView> fmtRows = new ArrayList<>();
-            Runnable refreshFmt = () -> {
-                for (int i = 0; i < fmtRows.size(); i++) {
-                    boolean sel = TimeFormat.IDS[i].equals(store.timeFormat());
-                    TextView row = fmtRows.get(i);
-                    row.setText((sel ? "\u2713  " : "\u25cb  ")
-                            + TimeFormat.LABELS[i] + "   "
-                            + TimeFormat.example(TimeFormat.IDS[i]));
-                    row.setBackground(sel
-                            ? Theme.gradientPanel(this, Theme.ACCENT_DIS,
-                                    Color.rgb(183, 255, 225), 14)
-                            : Theme.panel(this, Theme.PANEL2, 14,
-                                    Theme.BORDER_SOFT));
-                    row.setTextColor(sel ? Color.rgb(8, 38, 34) : Theme.TEXT);
-                    row.setTypeface(Typeface.create("sans-serif",
-                            sel ? Typeface.BOLD : Typeface.NORMAL));
-                }
-            };
-            for (int i = 0; i < TimeFormat.IDS.length; i++) {
-                final String fmt = TimeFormat.IDS[i];
-                TextView row = Theme.text(this, "", 13.5f, Theme.TEXT, false);
-                row.setPadding(Theme.dp(this, 14), Theme.dp(this, 11),
-                        Theme.dp(this, 14), Theme.dp(this, 11));
-                Theme.margins(row, this, 0, 0, 0, 8);
-                row.setOnClickListener(v -> {
-                    store.setTimeFormat(fmt);
-                    sample.setText(TimeFormat.example(fmt));
-                    TextView val = labelValueViews.get(id);
-                    if (val != null) val.setText(TimeFormat.example(fmt));
-                    refreshFmt.run();
-                    lastPreviewKey = null;
-                    updatePreview();
-                    OverlayService.refreshNow();
-                });
-                fmtRows.add(row);
-                host.addView(row, Theme.full());
-            }
-            refreshFmt.run();
-        }
-
-        // Tabs: Animation | Visibility
-        LinearLayout tabRow = Theme.row(this);
-        tabRow.setBackground(Theme.panel(this, Theme.PANEL2, 999, 0));
-        tabRow.setPadding(Theme.dp(this, 4), Theme.dp(this, 4),
-                Theme.dp(this, 4), Theme.dp(this, 4));
-        final TextView tabAnim = segPill("Animation");
-        final TextView tabVis = segPill("Visibility");
-        final TextView tabRefresh = segPill("Refresh");
-        tabRow.addView(tabAnim, Theme.lpW(this, 1));
-        tabRow.addView(tabVis, Theme.lpW(this, 1));
-        tabRow.addView(tabRefresh, Theme.lpW(this, 1));
-        host.addView(tabRow, Theme.full());
-
-        final LinearLayout animHost = Theme.col(this);
-        final LinearLayout visHost = Theme.col(this);
-        final LinearLayout refreshHost = Theme.col(this);
-        host.addView(animHost, Theme.full());
-        host.addView(visHost, Theme.full());
-        host.addView(refreshHost, Theme.full());
-        Runnable showAnimTab = () -> {
-            refreshSegPill(tabAnim, true); refreshSegPill(tabVis, false);
-            refreshSegPill(tabRefresh, false);
-            animHost.setVisibility(View.VISIBLE);
-            visHost.setVisibility(View.GONE);
-            refreshHost.setVisibility(View.GONE);
-        };
-        Runnable showVisTab = () -> {
-            refreshSegPill(tabAnim, false); refreshSegPill(tabVis, true);
-            refreshSegPill(tabRefresh, false);
-            animHost.setVisibility(View.GONE);
-            visHost.setVisibility(View.VISIBLE);
-            refreshHost.setVisibility(View.GONE);
-        };
-        Runnable showRefreshTab = () -> {
-            refreshSegPill(tabAnim, false); refreshSegPill(tabVis, false);
-            refreshSegPill(tabRefresh, true);
-            animHost.setVisibility(View.GONE);
-            visHost.setVisibility(View.GONE);
-            refreshHost.setVisibility(View.VISIBLE);
-        };
-        tabAnim.setOnClickListener(v -> showAnimTab.run());
-        tabVis.setOnClickListener(v -> showVisTab.run());
-        tabRefresh.setOnClickListener(v -> showRefreshTab.run());
-
-        // ---------- Animation tab ----------
-        LinearLayout onRow = Theme.row(this);
-        Theme.margins(onRow, this, 0, 14, 0, 0);
-        onRow.addView(Theme.text(this, "Animation", 14, Theme.TEXT, false),
-                Theme.lpW(this, 1));
-        Theme.ToggleView onSwitch = Theme.toggle(this, cfg.on);
-        onSwitch.setContentDescription("Label animation");
-        onRow.addView(onSwitch);
-        animHost.addView(onRow);
-        onSwitch.setOnCheckedChangeListener((v, on) -> {
-            cfg.on = on; saveLabelAnim(id, cfg);
-        });
-
-        animHost.addView(sheetHead("TRIGGER"));
-        LinearLayout triggerRow = Theme.row(this);
-        triggerRow.setBackground(Theme.panel(this, Theme.PANEL2, 999, 0));
-        triggerRow.setPadding(Theme.dp(this, 4), Theme.dp(this, 4),
-                Theme.dp(this, 4), Theme.dp(this, 4));
-        final TextView trigAuto = segPill("Auto duration");
-        final TextView trigValue = segPill("Value change");
-        triggerRow.addView(trigAuto, Theme.lpW(this, 1));
-        triggerRow.addView(trigValue, Theme.lpW(this, 1));
-        animHost.addView(triggerRow, Theme.full());
-
-        final LinearLayout autoHost = Theme.col(this);
-        animHost.addView(autoHost, Theme.full());
-        LinearLayout autoHead = Theme.row(this);
-        Theme.margins(autoHead, this, 0, 12, 0, 0);
-        autoHead.addView(Theme.text(this, "Animate every", 13, Theme.SUB, false),
-                Theme.lpW(this, 1));
-        final TextView autoPill = Theme.text(this, cfg.autoSec + " sec",
-                12.5f, Theme.ACCENT_DIS, true);
-        autoPill.setGravity(Gravity.CENTER);
-        autoPill.setBackground(Theme.panel(this, Theme.PANEL2, 10, Theme.ACCENT_DIS));
-        autoPill.setPadding(Theme.dp(this, 10), Theme.dp(this, 5),
-                Theme.dp(this, 10), Theme.dp(this, 5));
-        autoHead.addView(autoPill);
-        autoHost.addView(autoHead);
-        final SeekBar autoSlider = heroSlider(cfg.autoSec - 2, 118); // 2..120s
-        autoSlider.setProgressTintList(
-                android.content.res.ColorStateList.valueOf(Theme.ACCENT_DIS));
-        autoSlider.setThumbTintList(
-                android.content.res.ColorStateList.valueOf(Color.WHITE));
-        autoHost.addView(autoSlider, Theme.full());
-        final List<TextView> autoChips = new ArrayList<>();
-        LinearLayout autoChipRow = Theme.row(this);
-        final int[] autoSecs = {3, 5, 10, 30, 60};
-        for (int i = 0; i < autoSecs.length; i++) {
-            final int sec = autoSecs[i];
-            TextView chip = sheetChip(sec + "s");
-            chip.setOnClickListener(v -> {
-                cfg.autoSec = sec;
-                autoSlider.setProgress(sec - 2);
-                autoPill.setText(sec + " sec");
-                refreshAutoChips(autoChips, autoSecs, cfg);
-                saveLabelAnim(id, cfg);
-            });
-            autoChips.add(chip);
-            LinearLayout.LayoutParams clp = Theme.lpW(this, 1);
-            if (i < autoSecs.length - 1) clp.setMargins(0, 0, Theme.dp(this, 8), 0);
-            autoChipRow.addView(chip, clp);
-        }
-        autoHost.addView(autoChipRow, Theme.full());
-        autoSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
-                int sec = p + 2;
-                autoPill.setText(sec + " sec");
-                if (fromUser) {
-                    cfg.autoSec = sec;
-                    refreshAutoChips(autoChips, autoSecs, cfg);
-                    store.setLabelAnimation(id, cfg);
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar sb) {}
-            @Override public void onStopTrackingTouch(SeekBar sb) {
-                OverlayService.refreshNow();
-            }
-        });
-        refreshAutoChips(autoChips, autoSecs, cfg);
-
-        animHost.addView(sheetHead("ANIMATION CHOICE"));
-        LinearLayout choiceRow = Theme.row(this);
-        choiceRow.setBackground(Theme.panel(this, Theme.PANEL2, 999, 0));
-        choiceRow.setPadding(Theme.dp(this, 4), Theme.dp(this, 4),
-                Theme.dp(this, 4), Theme.dp(this, 4));
-        final TextView choiceSet = segPill("Set animation");
-        final TextView choiceRandom = segPill("Random");
-        choiceRow.addView(choiceSet, Theme.lpW(this, 1));
-        choiceRow.addView(choiceRandom, Theme.lpW(this, 1));
-        animHost.addView(choiceRow, Theme.full());
-
-        final LinearLayout setHost = Theme.col(this);
-        animHost.addView(setHost, Theme.full());
-        final List<TextView> setChips = new ArrayList<>();
-        addTypeChipGrid(setHost, TrafficAnimation.TYPES, setChips, type -> {
-            cfg.type = type;
-            refreshSetChips(setChips, cfg);
-            saveLabelAnim(id, cfg);
-        });
-        refreshSetChips(setChips, cfg);
-
-        final LinearLayout randomHost = Theme.col(this);
-        animHost.addView(randomHost, Theme.full());
-        TextView poolNote = Theme.text(this,
-                "Tick animations in the random pool (at least 1)",
-                12, Theme.FAINT, false);
-        Theme.margins(poolNote, this, 2, 10, 0, 0);
-        randomHost.addView(poolNote);
-        final List<TextView> poolChips = new ArrayList<>();
-        addTypeChipGrid(randomHost, TrafficAnimation.EFFECTS, poolChips, type -> {
-            if (cfg.pool.contains(type)) {
-                if (cfg.pool.size() <= 1) {
-                    toast("Keep at least 1 animation in the pool");
-                    return;
-                }
-                cfg.pool.remove(type);
-            } else cfg.pool.add(type);
-            cfg.pool = LabelAnimations.sanitizePool(cfg.pool, cfg.pool);
-            refreshPoolChips(poolChips, cfg);
-            saveLabelAnim(id, cfg);
-        });
-        refreshPoolChips(poolChips, cfg);
-
-        Runnable refreshChoice = () -> {
-            refreshSegPill(choiceSet, !cfg.random);
-            refreshSegPill(choiceRandom, cfg.random);
-            setHost.setVisibility(cfg.random ? View.GONE : View.VISIBLE);
-            randomHost.setVisibility(cfg.random ? View.VISIBLE : View.GONE);
-        };
-        choiceSet.setOnClickListener(v -> {
-            cfg.random = false; refreshChoice.run(); saveLabelAnim(id, cfg);
-        });
-        choiceRandom.setOnClickListener(v -> {
-            cfg.random = true; refreshChoice.run(); saveLabelAnim(id, cfg);
-        });
-        refreshChoice.run();
-
-        Runnable refreshTrigger = () -> {
-            refreshSegPill(trigAuto, cfg.autoTrigger());
-            refreshSegPill(trigValue, !cfg.autoTrigger());
-            autoHost.setVisibility(cfg.autoTrigger() ? View.VISIBLE : View.GONE);
-        };
-        trigAuto.setOnClickListener(v -> {
-            cfg.trigger = LabelAnimations.TRIGGER_AUTO;
-            refreshTrigger.run(); saveLabelAnim(id, cfg);
-        });
-        trigValue.setOnClickListener(v -> {
-            cfg.trigger = LabelAnimations.TRIGGER_VALUE;
-            refreshTrigger.run(); saveLabelAnim(id, cfg);
-        });
-        refreshTrigger.run();
-
-        LinearLayout speedHead = Theme.row(this);
-        Theme.margins(speedHead, this, 0, 16, 0, 0);
-        speedHead.addView(Theme.text(this, "SPEED", 12, Theme.SUB, true),
-                Theme.lpW(this, 1));
-        final TextView msPill = Theme.text(this, cfg.durationMs() + " ms",
-                12.5f, Theme.ACCENT_DIS, true);
-        msPill.setGravity(Gravity.CENTER);
-        msPill.setBackground(Theme.panel(this, Theme.PANEL2, 10, Theme.ACCENT_DIS));
-        msPill.setPadding(Theme.dp(this, 10), Theme.dp(this, 5),
-                Theme.dp(this, 10), Theme.dp(this, 5));
-        speedHead.addView(msPill);
-        animHost.addView(speedHead);
-        SeekBar speed = heroSlider(cfg.speed, 100);
-        speed.setProgressTintList(
-                android.content.res.ColorStateList.valueOf(Theme.ACCENT_DIS));
-        speed.setThumbTintList(
-                android.content.res.ColorStateList.valueOf(Color.WHITE));
-        speed.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
-                msPill.setText(TrafficAnimation.durationForSpeed(p) + " ms");
-                if (fromUser) {
-                    cfg.speed = p;
-                    store.setLabelAnimation(id, cfg);
-                }
-            }
-            @Override public void onStartTrackingTouch(SeekBar sb) {}
-            @Override public void onStopTrackingTouch(SeekBar sb) {
-                OverlayService.refreshNow();
-            }
-        });
-        animHost.addView(speed, Theme.full());
-        LinearLayout speedLabels = Theme.row(this);
-        speedLabels.addView(Theme.text(this, "Slow", 12.5f, Theme.FAINT, false),
-                Theme.lpW(this, 1));
-        TextView normal = Theme.text(this, "Normal", 12.5f, Theme.TEXT, false);
-        normal.setGravity(Gravity.CENTER);
-        speedLabels.addView(normal, Theme.lpW(this, 1));
-        TextView fast = Theme.text(this, "Fast", 12.5f, Theme.FAINT, false);
-        fast.setGravity(Gravity.END);
-        speedLabels.addView(fast, Theme.lpW(this, 1));
-        animHost.addView(speedLabels);
-
-        TextView previewBtn = Theme.text(this, "▶  Preview", 16,
-                Color.rgb(8, 38, 34), true);
-        previewBtn.setGravity(Gravity.CENTER);
-        previewBtn.setBackground(Theme.gradientPanel(this,
-                Theme.ACCENT_DIS, Color.rgb(183, 255, 225), 16));
-        previewBtn.setPadding(0, Theme.dp(this, 14), 0, Theme.dp(this, 14));
-        Theme.margins(previewBtn, this, 0, 18, 0, 0);
-        previewBtn.setOnClickListener(v -> {
-            String picked = cfg.pickType();
-            if (!TrafficAnimation.isAnimated(picked))
-                picked = TrafficAnimation.BARREL;
-            animateLabelSample(sample, cfg, picked);
-            if (!OverlayService.previewLabelAnimation(id, picked))
-                toast("Overlay off — preview shown here");
-        });
-        animHost.addView(previewBtn, Theme.full());
-
-        // ---------- Visibility tab ----------
-        visHost.addView(sheetHead("SHOW LABEL WHEN"));
-        final List<TextView> condRows = new ArrayList<>();
-        final LinearLayout thresholdHost = Theme.col(this);
-        final TextView thresholdUnit = Theme.text(this, "", 12.5f, Theme.FAINT, false);
-        final EditText thresholdInput = new EditText(this);
-        final TextView visNow = Theme.text(this, "", 12.5f, Theme.SUB, false);
-        Runnable refreshVis = () -> {
-            for (int i = 0; i < condRows.size(); i++) {
-                boolean sel = LabelVisibility.CONDITIONS[i].equals(vis.condition);
-                TextView row = condRows.get(i);
-                row.setText((sel ? "✓  " : "○  ") + LabelVisibility.LABELS[i]);
-                row.setBackground(sel
-                        ? Theme.gradientPanel(this, Theme.ACCENT_DIS,
-                                Color.rgb(183, 255, 225), 14)
-                        : Theme.panel(this, Theme.PANEL2, 14, Theme.BORDER_SOFT));
-                row.setTextColor(sel ? Color.rgb(8, 38, 34) : Theme.TEXT);
-                row.setTypeface(Typeface.create("sans-serif",
-                        sel ? Typeface.BOLD : Typeface.NORMAL));
-            }
-            thresholdHost.setVisibility(
-                    vis.needsThreshold() ? View.VISIBLE : View.GONE);
-            if (vis.condition.startsWith("batt_"))
-                thresholdUnit.setText("Battery percent (0–100)");
-            else if (vis.needsValue())
-                thresholdUnit.setText("Label's main number in its shown unit"
-                        + " (Network = KB/s, durations = minutes). "
-                        + "No numeric value = label always shows.");
-            Battery b = new Battery(this);
-            String v = metrics.value(id, b);
-            String reason = metrics.hiddenReason(id, b, v);
-            String now = reason != null ? "Now: " + reason : "Now: visible";
-            if ("network".equals(id)
-                    && !Battery.networkVisible(Battery.networkTotalBps()))
-                now += " · also hidden <30KB/s";
-            if (def.precise && !store.preciseGranted())
-                now += store.shizukuEnabled()
-                        ? " · Shizuku/Root required"
-                        : " · Shizuku off · Root not granted";
-            visNow.setText(now);
-        };
-        for (int i = 0; i < LabelVisibility.CONDITIONS.length; i++) {
-            final String cond = LabelVisibility.CONDITIONS[i];
-            TextView row = Theme.text(this, LabelVisibility.LABELS[i],
-                    13.5f, Theme.TEXT, false);
-            row.setPadding(Theme.dp(this, 14), Theme.dp(this, 11),
-                    Theme.dp(this, 14), Theme.dp(this, 11));
-            Theme.margins(row, this, 0, i == 0 ? 0 : 8, 0, 0);
-            row.setOnClickListener(v -> {
-                vis.condition = cond;
-                vis.threshold = LabelVisibility.clampThreshold(cond,
-                        vis.needsThreshold() ? vis.threshold
-                                : LabelVisibility.defaultThreshold(cond));
-                if (!thresholdInput.hasFocus())
-                    thresholdInput.setText(LabelVisibility.trim(vis.threshold));
-                store.setLabelVisibility(id, vis);
-                refreshVis.run();
-                OverlayService.refreshNow(); updatePreview(); updateLabelsLive();
-            });
-            condRows.add(row);
-            visHost.addView(row, Theme.full());
-        }
-        Theme.margins(thresholdHost, this, 0, 14, 0, 0);
-        thresholdHost.addView(Theme.text(this, "THRESHOLD", 12, Theme.SUB, true));
-        thresholdInput.setSingleLine(true);
-        thresholdInput.setText(LabelVisibility.trim(vis.threshold));
-        thresholdInput.setTextColor(Theme.TEXT);
-        thresholdInput.setHint("Threshold");
-        thresholdInput.setHintTextColor(Theme.FAINT);
-        thresholdInput.setBackground(Theme.panel(this, Theme.PANEL2, 14, 0));
-        thresholdInput.setPadding(Theme.dp(this, 12), Theme.dp(this, 10),
-                Theme.dp(this, 12), Theme.dp(this, 10));
-        thresholdInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
-                | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-                | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-        Theme.margins(thresholdInput, this, 0, 8, 0, 6);
-        thresholdHost.addView(thresholdInput, Theme.full());
-        thresholdHost.addView(thresholdUnit);
-        thresholdInput.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s2, int a, int b2, int c) {}
-            @Override public void onTextChanged(CharSequence s2, int a, int b2, int c) {}
-            @Override public void afterTextChanged(android.text.Editable e) {
-                try {
-                    double v = Double.parseDouble(e.toString().trim());
-                    vis.threshold = LabelVisibility.clampThreshold(
-                            vis.condition, v);
-                    store.setLabelVisibility(id, vis);
-                    refreshVis.run();
-                    OverlayService.refreshNow(); updatePreview();
-                } catch (Exception ignored) { /* keep last valid threshold */ }
-            }
-        });
-        visHost.addView(thresholdHost, Theme.full());
-        Theme.margins(visNow, this, 2, 14, 0, 0);
-        visHost.addView(visNow);
-        refreshVis.run();
-
-        // ---------- Refresh tab (v1.10.13) ----------
-        refreshHost.addView(sheetHead("RECOMPUTE THIS LABEL EVERY"));
-        if (!LabelRefresh.configurable(id)) {
-            refreshHost.addView(Theme.text(this,
-                    "Lyrics follow the music timing and cannot use a refresh interval.",
-                    12.5f, Theme.SUB, false));
-        } else {
-            final List<TextView> refreshRows = new ArrayList<>();
-            Runnable refreshRefresh = () -> {
-                int cur = store.labelRefreshMs(id);
-                for (int i = 0; i < refreshRows.size(); i++) {
-                    boolean sel = LabelRefresh.OPTIONS_MS[i] == cur;
-                    TextView row = refreshRows.get(i);
-                    String note = LabelRefresh.OPTIONS_MS[i]
-                            == LabelRefresh.defaultFor(id)
-                            ? "  (default)" : "";
-                    row.setText((sel ? "\u2713  " : "\u25cb  ")
-                            + LabelRefresh.OPTION_LABELS[i] + note);
-                    row.setBackground(sel
-                            ? Theme.gradientPanel(this, Theme.ACCENT_DIS,
-                                    Color.rgb(183, 255, 225), 14)
-                            : Theme.panel(this, Theme.PANEL2, 14,
-                                    Theme.BORDER_SOFT));
-                    row.setTextColor(sel ? Color.rgb(8, 38, 34) : Theme.TEXT);
-                    row.setTypeface(Typeface.create("sans-serif",
-                            sel ? Typeface.BOLD : Typeface.NORMAL));
-                }
-            };
-            for (int i = 0; i < LabelRefresh.OPTIONS_MS.length; i++) {
-                final int ms = LabelRefresh.OPTIONS_MS[i];
-                TextView row = Theme.text(this, "", 13.5f, Theme.TEXT, false);
-                row.setPadding(Theme.dp(this, 14), Theme.dp(this, 11),
-                        Theme.dp(this, 14), Theme.dp(this, 11));
-                Theme.margins(row, this, 0, i == 0 ? 0 : 8, 0, 0);
-                row.setOnClickListener(v -> {
-                    store.setLabelRefreshMs(id, ms);
-                    DebugLog.log("SETTINGS", "label refresh " + id
-                            + "=" + ms + "ms");
-                    refreshRefresh.run();
-                    OverlayService.refreshNow(); updatePreview();
-                });
-                refreshRows.add(row);
-                refreshHost.addView(row, Theme.full());
-            }
-            TextView refreshNote = Theme.text(this,
-                    "Slower = less CPU/battery. The shown value holds between refreshes; plugging/unplugging updates at once.",
-                    12.5f, Theme.FAINT, false);
-            Theme.margins(refreshNote, this, 2, 14, 0, 0);
-            refreshHost.addView(refreshNote);
-            refreshRefresh.run();
-        }
-        showAnimTab.run();
-
-        scroll.addView(host, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        AlertDialog dialog = new AlertDialog.Builder(this).setView(scroll)
-                .setPositiveButton("Done", null).create();
-        dialog.setOnDismissListener(d -> {
-            if ("labels".equals(tab)) rebuildLabelListOnly();
-        });
-        if (dialog.getWindow() != null)
-            dialog.getWindow().setBackgroundDrawable(
-                    Theme.panel(this, Theme.PANEL3, 28, 0));
-        dialog.show();
-        applyDialogBars(dialog);
-        if (landscapeAdjust && dialog.getWindow() != null
-                && Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController c = dialog.getWindow().getInsetsController();
-            if (c != null) c.hide(WindowInsets.Type.statusBars()
-                    | WindowInsets.Type.navigationBars());
-        }
-    }
-    void saveLabelAnim(String id, LabelAnimations.Config cfg) {
-        store.setLabelAnimation(id, cfg);
-        OverlayService.refreshNow();
-        updatePreview();
-    }
-    TextView sheetHead(String s) {
-        TextView t = Theme.text(this, s, 12, Theme.SUB, true);
-        t.setLetterSpacing(0.08f);
-        Theme.margins(t, this, 2, 16, 0, 8);
-        return t;
-    }
-    TextView segPill(String s) {
-        TextView t = Theme.text(this, s, 13, Theme.TEXT, false);
-        t.setGravity(Gravity.CENTER);
-        t.setSingleLine(true);
-        t.setPadding(Theme.dp(this, 6), Theme.dp(this, 9),
-                Theme.dp(this, 6), Theme.dp(this, 9));
-        return t;
-    }
-    void refreshSegPill(TextView pill, boolean sel) {
-        pill.setBackground(sel
-                ? Theme.gradientPanel(this, Theme.ACCENT_DIS,
-                        Color.rgb(183, 255, 225), 999)
-                : Theme.panel(this, Color.TRANSPARENT, 999, 0));
-        pill.setTextColor(sel ? Color.rgb(8, 38, 34) : Theme.TEXT);
-        pill.setTypeface(Typeface.create("sans-serif",
-                sel ? Typeface.BOLD : Typeface.NORMAL));
-    }
-    TextView sheetChip(String s) {
-        TextView chip = Theme.text(this, s, 11.5f, Theme.TEXT, false);
-        chip.setGravity(Gravity.CENTER);
-        chip.setSingleLine(true);
-        chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        chip.setPadding(Theme.dp(this, 3), Theme.dp(this, 9),
-                Theme.dp(this, 3), Theme.dp(this, 9));
-        return chip;
-    }
-    interface TypePick { void pick(String type); }
-    /** 4-per-row chip grid of animation types (approved image 2). */
-    void addTypeChipGrid(LinearLayout host, String[] types,
-                         List<TextView> chipsOut, TypePick onPick) {
-        for (int start = 0; start < types.length; start += 4) {
-            LinearLayout row = Theme.row(this);
-            Theme.margins(row, this, 0, start == 0 ? 8 : 8, 0, 0);
-            for (int i = start; i < Math.min(start + 4, types.length); i++) {
-                final String type = types[i];
-                int labelIdx = java.util.Arrays.asList(
-                        TrafficAnimation.TYPES).indexOf(type);
-                TextView chip = sheetChip(
-                        TrafficAnimation.SHORT_LABELS[labelIdx]);
-                chip.setOnClickListener(v -> onPick.pick(type));
-                chipsOut.add(chip);
-                LinearLayout.LayoutParams clp = Theme.lpW(this, 1);
-                if (i % 4 != 3) clp.setMargins(0, 0, Theme.dp(this, 8), 0);
-                row.addView(chip, clp);
-            }
-            // pad a short last row so chips keep equal width
-            int inRow = Math.min(4, types.length - start);
-            for (int i = inRow; i < 4; i++) {
-                View spacer = new View(this);
-                LinearLayout.LayoutParams slp = Theme.lpW(this, 1);
-                if (i % 4 != 3) slp.setMargins(0, 0, Theme.dp(this, 8), 0);
-                row.addView(spacer, slp);
-            }
-            host.addView(row, Theme.full());
-        }
-    }
-    void styleSheetChip(TextView chip, boolean sel, boolean tick) {
-        chip.setBackground(sel
-                ? Theme.gradientPanel(this, Theme.ACCENT_DIS,
-                        Color.rgb(183, 255, 225), 999)
-                : Theme.panel(this, Theme.PANEL2, 999, Theme.BORDER_SOFT));
-        chip.setTextColor(sel ? Color.rgb(8, 38, 34) : Theme.TEXT);
-        chip.setTypeface(Typeface.create("sans-serif",
-                sel ? Typeface.BOLD : Typeface.NORMAL));
-        String base = chip.getText().toString().replace("✓ ", "");
-        chip.setText(tick && sel ? "✓ " + base : base);
-    }
-    void refreshSetChips(List<TextView> chips, LabelAnimations.Config cfg) {
-        for (int i = 0; i < chips.size(); i++)
-            styleSheetChip(chips.get(i),
-                    TrafficAnimation.TYPES[i].equals(cfg.type), false);
-    }
-    void refreshPoolChips(List<TextView> chips, LabelAnimations.Config cfg) {
-        for (int i = 0; i < chips.size(); i++)
-            styleSheetChip(chips.get(i),
-                    cfg.pool.contains(TrafficAnimation.EFFECTS[i]), true);
-    }
-    void refreshAutoChips(List<TextView> chips, int[] secs,
-                          LabelAnimations.Config cfg) {
-        for (int i = 0; i < chips.size(); i++)
-            styleSheetChip(chips.get(i), secs[i] == cfg.autoSec, false);
-    }
-    void animateLabelSample(final OutlineTextView sample,
-                            LabelAnimations.Config cfg, String pickedType) {
-        final String type = TrafficAnimation.isAnimated(pickedType)
-                ? TrafficAnimation.normalize(pickedType)
-                : TrafficAnimation.BARREL;
-        AnimFx.reset(sample);
-        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
-        int duration = TrafficAnimation.BOUNCE.equals(type)
-                ? TrafficAnimation.bounceDurationMs(cfg.speed)
-                : cfg.durationMs();
-        a.setDuration(duration);
-        if (TrafficAnimation.BOUNCE.equals(type)) {
-            // Sheet sample = same exact first Bounce as the overlay.
-            a.setInterpolator(
-                    new android.view.animation.BounceInterpolator());
-            DebugLog.log("ANIM", "bounce start sample origin=preview-sheet"
-                    + " scale=0.55->1 alpha=0.35->1 duration=" + duration
-                    + "ms pivot=center interpolator=bounce");
-        }
-        AnimFx.applyValue(sample, type, 0f,
-                Math.max(sample.getWidth(), Theme.dp(this, 60)),
-                getResources().getDisplayMetrics().density);
-        a.addUpdateListener(v -> {
-            float p = TrafficAnimation.clampFraction((Float) v.getAnimatedValue());
-            AnimFx.applyValue(sample, type, p,
-                    Math.max(sample.getWidth(), Theme.dp(this, 60)),
-                    getResources().getDisplayMetrics().density);
-        });
-        a.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator anim) {
-                AnimFx.reset(sample);
-            }
-            @Override public void onAnimationCancel(android.animation.Animator anim) {
-                AnimFx.reset(sample);
-            }
-        });
-        a.start();
-    }
-
     // ================= SETTINGS =================
     public String appVersionName() {
         // Changelog.CURRENT_VERSION is kept equal to build.sh
@@ -3756,11 +1880,13 @@ public class MainActivity extends Activity
     public Store store() { return store; }
     public void showPreciseDiagnostics() { showShizukuDiagnostics(); }
     public void onPreviewInvalidated() {
-        lastPreviewKey = null;
-        updatePreview();
+        if (overlayScreen != null) overlayScreen.refreshPreview();
     }
     public void resetAllSettings() {
-        store.resetAll(); editModeId = "normal"; labelSearch = "";
+        store.resetAll(); editModeId = "normal";
+        overlayState.search = "";
+        overlayState.segment = OverlayScreen.SEG_LABELS;
+        overlayState.filter = OverlayScreen.FILTER_ON;
         DebugLog.setEnabled(this, true);
         Precise.setMasterEnabled(store.shizukuEnabled());
         reconcileService(); // overlay default OFF: labels+tile sync
