@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 2. */
-    static final String CURRENT_VERSION = "1.1.0-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 3. */
+    static final String CURRENT_VERSION = "1.1.1-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,11 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "FPS fix: Real-time FPS / Frametime / 1% low never showed because Android 16 moved the framestats columns the parser read; columns are now read by header name, and games are measured from SurfaceFlinger present timestamps (root/Shizuku). Frame-source diagnostics are in the precise report and debug log. Not yet proven on device -- please test in a game with Gaming mode active",
+            "Network timing options in the Network label sheet: Show above (default 30 KB/s), Hidden wait (default 3s) and Measure over (default 1s), applying to all modes with instant effect; below the threshold the label still hides immediately with its hide animation",
+            "Global commemorative days expanded: Siblings Day, Best Friends Day, International Coffee Day, World Animal Day, World Kindness Day, International Men's Day, International Volunteer Day, plus computed Grandparents Day and World Smile Day; Mother's/Father's Day verified. Holidays still show only on the day itself",
+            "v1.1.1-beta, versionCode 3; APK name ends with -new-ui"),
+        new Entry("v1.1.0-beta",
             "UI/UX redesign: tabs are now Home / Overlay / Modes / Settings (the old Labels tab is renamed Overlay; your saved tab position carries over)",
             "Overlay tab: clean label rows with search and On / All / Needs root-Shizuku filters, tap a row for the label sheet (group, colour, animation, visibility, refresh in one place), and Position & style for per-mode position, size, font, outline and shadow with a pinned live preview",
             "Home: battery hero with Now / Today / Health / Sessions sections and a Finish setup card that only shows while a required permission is missing; the location row stays on Home",
