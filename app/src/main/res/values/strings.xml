@@ -243,7 +243,7 @@
     <string name="overlay_shizuku_off_root">Shizuku off · Root not granted</string>
     <string name="overlay_access_granted">Access granted</string>
     <string name="overlay_reading" formatted="false">Reading… (%1$s)</string>
-    <string name="overlay_hidden_network">hidden &lt;30KB/s</string>
+    <string name="overlay_hidden_network" formatted="false">hidden &lt;%1$dKB/s</string>
     <string name="overlay_no_match" formatted="false">No labels match \'%1$s\'</string>
     <string name="overlay_clear_search">Clear search</string>
     <string name="overlay_row_desc" formatted="false">%1$s, %2$s. Tap for label settings.</string>
@@ -337,7 +337,15 @@
     <string name="overlay_threshold_value">Label\'s main number in its shown unit (Network = KB/s, durations = minutes). No numeric value = label always shows.</string>
     <string name="overlay_now_visible">Now: visible</string>
     <string name="overlay_now_prefix" formatted="false">Now: %1$s</string>
-    <string name="overlay_also_hidden_network"> · also hidden &lt;30KB/s</string>
+    <string name="overlay_also_hidden_network" formatted="false"> · also hidden &lt;%1$dKB/s</string>
+    <string name="overlay_net_timing">Network timing</string>
+    <string name="overlay_net_show_above">Show above</string>
+    <string name="overlay_net_hidden_wait">Hidden wait</string>
+    <string name="overlay_net_measure_over">Measure over</string>
+    <string name="overlay_net_kbs" formatted="false">%1$d KB/s</string>
+    <string name="overlay_net_sec" formatted="false">%1$d s</string>
+    <string name="overlay_net_hide_note">Below threshold: hide immediately, with hide animation</string>
+    <string name="overlay_net_timing_summary" formatted="false">&gt;%1$d KB/s · wait %2$ds · %3$ds</string>
     <string name="overlay_also_needs_access"> · Shizuku/Root required</string>
     <string name="overlay_also_shizuku_off"> · Shizuku off · Root not granted</string>
     <string name="overlay_sheet_animation">Animation</string>

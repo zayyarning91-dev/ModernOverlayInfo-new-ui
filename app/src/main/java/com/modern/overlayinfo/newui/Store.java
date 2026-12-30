@@ -901,6 +901,32 @@ final class Store {
         return RootHelper.usable(this) || shizukuGranted();
     }
     int designMah() { return Math.max(100, Math.min(30000, getInt("design_mah", 6000))); }
+    // Network timing (v1.1.1): global per Network label, all modes.
+    int netThresholdKbs() {
+        return NetworkStateMachine.clampThresholdKbs(getInt(
+                "net_threshold_kbs",
+                NetworkStateMachine.DEF_THRESHOLD_KBS));
+    }
+    void setNetThresholdKbs(int v) {
+        putInt("net_threshold_kbs",
+                NetworkStateMachine.clampThresholdKbs(v));
+    }
+    int netHiddenWaitSec() {
+        return NetworkStateMachine.clampHiddenWaitSec(getInt(
+                "net_hidden_wait_s",
+                NetworkStateMachine.DEF_HIDDEN_WAIT_SEC));
+    }
+    void setNetHiddenWaitSec(int v) {
+        putInt("net_hidden_wait_s",
+                NetworkStateMachine.clampHiddenWaitSec(v));
+    }
+    int netSampleSec() {
+        return NetworkStateMachine.clampSampleSec(getInt(
+                "net_sample_s", NetworkStateMachine.DEF_SAMPLE_SEC));
+    }
+    void setNetSampleSec(int v) {
+        putInt("net_sample_s", NetworkStateMachine.clampSampleSec(v));
+    }
     /** Time label format (v1.7.9): default existing 24h. */
     String timeFormat() {
         return TimeFormat.normalize(getStr("time_format", TimeFormat.H24));

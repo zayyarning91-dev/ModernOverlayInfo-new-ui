@@ -4521,6 +4521,49 @@ public class DebugTests {
                 Precise.frameDiagForTest().contains("source=gfxinfo")
                 &&Precise.frameDiagForTest().contains("sfReject=only-refresh"));
         }
+
+        // Network timing options (v1.1.1): defaults = old exact spec.
+        {
+            eq("net timing def threshold",
+                NetworkStateMachine.DEF_THRESHOLD_KBS,30);
+            eq("net timing def wait",
+                NetworkStateMachine.DEF_HIDDEN_WAIT_SEC,3);
+            eq("net timing def sample",
+                NetworkStateMachine.DEF_SAMPLE_SEC,1);
+            ok("net timing def bps",
+                NetworkStateMachine.thresholdBps(30)==30720);
+            ok("net timing custom threshold show",
+                NetworkStateMachine.nextPhase(
+                    NetworkStateMachine.Phase.HIDDEN_SAMPLE,
+                    100*1024,NetworkStateMachine.thresholdBps(100))
+                    ==NetworkStateMachine.Phase.SHOWN);
+            ok("net timing custom threshold hide immediate",
+                NetworkStateMachine.nextPhase(
+                    NetworkStateMachine.Phase.SHOWN,
+                    99*1024,NetworkStateMachine.thresholdBps(100))
+                    ==NetworkStateMachine.Phase.HIDDEN_WAIT);
+            eq("net timing custom hidden delay",
+                NetworkStateMachine.nextDelayMs(
+                    NetworkStateMachine.Phase.HIDDEN_WAIT,5000,2000),5000L);
+            eq("net timing custom sample delay",
+                NetworkStateMachine.nextDelayMs(
+                    NetworkStateMachine.Phase.SHOWN,5000,2000),2000L);
+            eq("net timing clamp threshold low",
+                NetworkStateMachine.clampThresholdKbs(1),5);
+            eq("net timing clamp threshold high",
+                NetworkStateMachine.clampThresholdKbs(9999),500);
+            eq("net timing clamp wait",
+                NetworkStateMachine.clampHiddenWaitSec(99),30);
+            eq("net timing clamp sample",
+                NetworkStateMachine.clampSampleSec(0),1);
+            ok("net timing schema keys",
+                SettingsSchema.BY_KEY.containsKey("net_threshold_kbs")
+                &&SettingsSchema.BY_KEY.containsKey("net_hidden_wait_s")
+                &&SettingsSchema.BY_KEY.containsKey("net_sample_s"));
+            ok("net visible custom threshold",
+                Battery.networkVisible(50*1024,50)
+                &&!Battery.networkVisible(49*1024,50));
+        }
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
     }

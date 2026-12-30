@@ -163,6 +163,21 @@ public class OverlayService extends Service {
             });
         }
     }
+    /** Network timing changed in the label sheet: restart the
+     *  state machine now so new threshold/wait/sample apply
+     *  instantly, no app restart, no waiting out the old delay. */
+    static void networkTimingChanged() {
+        final OverlayService s = instance;
+        if (s == null || s.destroyed) return;
+        Runnable r = () -> {
+            if (instance != s || s.destroyed) return;
+            s.stopNetworkFastLoop();
+            s.ensureNetworkFastLoop();
+            s.scheduleTick(0, false);
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) r.run();
+        else s.handler.post(r);
+    }
     /** Lightweight gate for LyricsListenerService: no wakeup
      *  when screen off / charge-only / overlay off / current
      *  mode has no lyrics label (Phase 1 fix). */
@@ -2286,7 +2301,8 @@ public class OverlayService extends Service {
             LabelWindow w = windows.get(id);
             if (w == null || w.preview || w.exiting) continue;
             DebugLog.log("OVERLAY", "label hide " + id + " reason="
-                    + ("network".equals(id) ? "traffic <30KB/s"
+                    + ("network".equals(id) ? "traffic <"
+                            + store.netThresholdKbs() + "KB/s"
                     : Labels.isPrecise(id) ? "precise empty/condition"
                     : "visibility condition/empty value"));
             LabelAnimations.Config cfg = store.labelAnimation(id);
@@ -2673,6 +2689,12 @@ public class OverlayService extends Service {
             return false;
         return store.currentMode().allLabels().contains("network");
     }
+    private long netHiddenWaitMs() {
+        return store.netHiddenWaitSec() * 1000L;
+    }
+    private long netSampleMs() {
+        return store.netSampleSec() * 1000L;
+    }
     private void ensureNetworkFastLoop() {
         if (!networkLoopActive()) { stopNetworkFastLoop(); return; }
         if (networkFastRunning) return;
@@ -2680,9 +2702,14 @@ public class OverlayService extends Service {
         networkPhase = NetworkStateMachine.Phase.HIDDEN_WAIT;
         networkBaseRx = -1; networkBaseTx = -1;
         Battery.clearNetworkMachine();
-        // HIDDEN first: 3000ms idle before the baseline snapshot.
+        DebugLog.log("OVERLAY", "network timing threshold="
+                + store.netThresholdKbs() + "KB/s hiddenWait="
+                + store.netHiddenWaitSec() + "s measureOver="
+                + store.netSampleSec() + "s");
+        // HIDDEN first: idle wait before the baseline snapshot.
         handler.postDelayed(networkFastLoop,
-                NetworkStateMachine.nextDelayMs(networkPhase));
+                NetworkStateMachine.nextDelayMs(networkPhase,
+                        netHiddenWaitMs(), netSampleMs()));
     }
     private void stopNetworkFastLoop() {
         handler.removeCallbacks(networkFastLoop);
@@ -2703,7 +2730,8 @@ public class OverlayService extends Service {
             networkBaseAtMs = now;
             networkPhase = NetworkStateMachine.nextPhase(
                     networkPhase, 0);
-            return NetworkStateMachine.nextDelayMs(networkPhase);
+            return NetworkStateMachine.nextDelayMs(networkPhase,
+                    netHiddenWaitMs(), netSampleMs());
         }
         // HIDDEN_SAMPLE or SHOWN: true 1s delta from the previous
         // snapshot (60s stale cutoff in computeNetworkRate only
@@ -2715,22 +2743,27 @@ public class OverlayService extends Service {
         networkBaseRx = rx; networkBaseTx = tx; networkBaseAtMs = now;
         double totalBps = r.reset ? 0 : r.totalBps;
         networkPhase = NetworkStateMachine.nextPhase(
-                networkPhase, totalBps);
+                networkPhase, totalBps,
+                NetworkStateMachine.thresholdBps(
+                        store.netThresholdKbs()));
         boolean shown = NetworkStateMachine.isShown(networkPhase);
         Battery.publishNetworkMachine(shown,
                 r.reset ? 0 : r.rxBps, r.reset ? 0 : r.txBps);
         if (shown) showNetworkLabel(Battery.networkMachineText(
                 store.getBool("combine_traffic", false)));
         else hideNetworkLabel();
-        return NetworkStateMachine.nextDelayMs(networkPhase);
+        return NetworkStateMachine.nextDelayMs(networkPhase,
+                netHiddenWaitMs(), netSampleMs());
     }
     /** Immediate hide below 30KB/s, with the configured hide
      *  animation even in background. */
     private void hideNetworkLabel() {
         LabelWindow w = windows.get("network");
         if (w == null || w.preview || w.exiting) return;
-        DebugLog.log("OVERLAY",
-                "label hide network reason=traffic <30KB/s");
+        DebugLog.log("OVERLAY", "label hide network reason=traffic <"
+                + store.netThresholdKbs() + "KB/s hiddenWait="
+                + store.netHiddenWaitSec() + "s measureOver="
+                + store.netSampleSec() + "s");
         LabelAnimations.Config cfg = store.labelAnimation("network");
         if (cfg.active())
             startShowHideAnimation(w, false, cfg);

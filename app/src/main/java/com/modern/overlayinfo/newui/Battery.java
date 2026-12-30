@@ -141,6 +141,10 @@ final class Battery {
     static boolean networkVisible(double totalBps) {
         return NetworkStateMachine.atOrAboveThreshold(totalBps);
     }
+    static boolean networkVisible(double totalBps, int thresholdKbs) {
+        return NetworkStateMachine.atOrAboveThreshold(totalBps,
+                NetworkStateMachine.thresholdBps(thresholdKbs));
+    }
     // Published state-machine result for the mode tick / preview:
     // the tick must neither sample TrafficStats for the network
     // label nor second-guess visibility, or it would average the

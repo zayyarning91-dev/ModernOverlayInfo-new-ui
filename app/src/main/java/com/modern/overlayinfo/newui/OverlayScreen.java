@@ -1178,8 +1178,10 @@ final class OverlayScreen implements LabelSheet.Host {
         }
         String v = host.metrics().value(id, b);
         if ("network".equals(id)
-                && !Battery.networkVisible(Battery.networkTotalBps()))
-            v += " · " + str(R.string.overlay_hidden_network);
+                && !Battery.networkVisible(Battery.networkTotalBps(),
+                        store.netThresholdKbs()))
+            v += " · " + str(R.string.overlay_hidden_network,
+                    store.netThresholdKbs());
         String reason = host.metrics().hiddenReason(id, b, v);
         if (reason != null) v += " · " + reason;
         return v;

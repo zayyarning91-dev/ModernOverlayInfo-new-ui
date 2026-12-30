@@ -76,7 +76,7 @@ final class LabelSheet {
     private Theme.ToggleView headerSwitch;
     private final List<TextView> groupPills = new ArrayList<>();
     private TextView colourSummary, showSummary, animSummary,
-            rateSummary, timeSummary;
+            rateSummary, timeSummary, netSummary;
     private EditText hexView;
     private TextView dynNote;
     private ValueAnimator sampleAnim;
@@ -104,7 +104,7 @@ final class LabelSheet {
         headerValue = null; headerSwitch = null;
         groupPills.clear();
         colourSummary = showSummary = animSummary = null;
-        rateSummary = timeSummary = null;
+        rateSummary = timeSummary = netSummary = null;
         hexView = null; dynNote = null;
     }
 
@@ -147,6 +147,8 @@ final class LabelSheet {
         LinearLayout content = Theme.col(ctx);
         boolean granted = store.preciseGranted();
         if (def.precise && !granted) content.addView(accessBanner());
+        if ("network".equals(id))
+            content.addView(networkTimingSection());
         content.addView(colourSection());
         content.addView(showWhenSection());
         content.addView(animationSection());
@@ -399,6 +401,105 @@ final class LabelSheet {
         return box;
     }
 
+
+    // ================= Network timing (network label only) =================
+
+    /** Owner-approved design: section card, Applies to all modes,
+     *  three steppers, hide-immediately note. No graph. Values are
+     *  global, instant-apply, updated in place (no sheet rebuild). */
+    private View networkTimingSection() {
+        LinearLayout body = Theme.col(ctx);
+        body.setPadding(0, Theme.dp(ctx, 6), 0, Theme.dp(ctx, 10));
+        body.addView(netStepperRow(
+                str(R.string.overlay_net_show_above),
+                () -> store.netThresholdKbs(),
+                v -> store.setNetThresholdKbs(v),
+                NetworkStateMachine.MIN_THRESHOLD_KBS,
+                NetworkStateMachine.MAX_THRESHOLD_KBS, 5,
+                v -> str(R.string.overlay_net_kbs, v)));
+        body.addView(netStepperRow(
+                str(R.string.overlay_net_hidden_wait),
+                () -> store.netHiddenWaitSec(),
+                v -> store.setNetHiddenWaitSec(v),
+                NetworkStateMachine.MIN_HIDDEN_WAIT_SEC,
+                NetworkStateMachine.MAX_HIDDEN_WAIT_SEC, 1,
+                v -> str(R.string.overlay_net_sec, v)));
+        body.addView(netStepperRow(
+                str(R.string.overlay_net_measure_over),
+                () -> store.netSampleSec(),
+                v -> store.setNetSampleSec(v),
+                NetworkStateMachine.MIN_SAMPLE_SEC,
+                NetworkStateMachine.MAX_SAMPLE_SEC, 1,
+                v -> str(R.string.overlay_net_sec, v)));
+        TextView note = Theme.text(ctx,
+                str(R.string.overlay_net_hide_note), 12.5f,
+                Theme.FAINT, false);
+        Theme.margins(note, ctx, 2, 10, 0, 0);
+        body.addView(note);
+        TextView[] sum = new TextView[1];
+        LinearLayout box = section(str(R.string.overlay_net_timing),
+                str(R.string.overlay_sheet_all_modes),
+                () -> netTimingSummaryText(), sum, body);
+        netSummary = sum[0];
+        return box;
+    }
+
+    private String netTimingSummaryText() {
+        return str(R.string.overlay_net_timing_summary,
+                store.netThresholdKbs(), store.netHiddenWaitSec(),
+                store.netSampleSec());
+    }
+
+    private interface NetGet { int get(); }
+    private interface NetSet { void set(int v); }
+    private interface NetFmt { String fmt(int v); }
+
+    private View netStepperRow(String label, NetGet get, NetSet set,
+            int min, int max, int step, NetFmt fmt) {
+        LinearLayout row = Theme.row(ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        Theme.margins(row, ctx, 0, 4, 0, 4);
+        row.addView(Theme.text(ctx, label, 14, Theme.TEXT, false),
+                Theme.lpW(ctx, 1));
+        TextView value = Theme.text(ctx, fmt.fmt(get.get()), 14,
+                Theme.TEXT, true);
+        value.setGravity(Gravity.CENTER);
+        value.setBackground(Theme.panel(ctx, Theme.PANEL2, 12, 0));
+        value.setPadding(Theme.dp(ctx, 10), Theme.dp(ctx, 8),
+                Theme.dp(ctx, 10), Theme.dp(ctx, 8));
+        Runnable apply = () -> {
+            value.setText(fmt.fmt(get.get()));
+            if (netSummary != null)
+                netSummary.setText(netTimingSummaryText());
+            OverlayService.networkTimingChanged();
+            host.refreshPreview();
+            host.refreshRow(id);
+        };
+        TextView minus = Theme.smallButton(ctx, "\u2212", v -> {
+            int nv = Math.max(min, get.get() - step);
+            if (nv != get.get()) { set.set(nv); apply.run(); }
+        });
+        minus.setContentDescription(str(R.string.overlay_decrease, label));
+        minus.setTextSize(16);
+        row.addView(minus, new LinearLayout.LayoutParams(
+                Theme.dp(ctx, UiFactory.MIN_TOUCH_DP),
+                Theme.dp(ctx, UiFactory.MIN_TOUCH_DP)));
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                Theme.dp(ctx, 92), ViewGroup.LayoutParams.WRAP_CONTENT);
+        vlp.setMargins(Theme.dp(ctx, 6), 0, Theme.dp(ctx, 6), 0);
+        row.addView(value, vlp);
+        TextView plus = Theme.smallButton(ctx, "+", v -> {
+            int nv = Math.min(max, get.get() + step);
+            if (nv != get.get()) { set.set(nv); apply.run(); }
+        });
+        plus.setContentDescription(str(R.string.overlay_increase, label));
+        plus.setTextSize(16);
+        row.addView(plus, new LinearLayout.LayoutParams(
+                Theme.dp(ctx, UiFactory.MIN_TOUCH_DP),
+                Theme.dp(ctx, UiFactory.MIN_TOUCH_DP)));
+        return row;
+    }
+
     // ================= Colour (all modes) =================
 
     private View colourSection() {
@@ -615,8 +716,10 @@ final class LabelSheet {
                     ? str(R.string.overlay_now_prefix, reason)
                     : str(R.string.overlay_now_visible);
             if ("network".equals(id)
-                    && !Battery.networkVisible(Battery.networkTotalBps()))
-                now += str(R.string.overlay_also_hidden_network);
+                    && !Battery.networkVisible(Battery.networkTotalBps(),
+                            store.netThresholdKbs()))
+                now += str(R.string.overlay_also_hidden_network,
+                        store.netThresholdKbs());
             if (def.precise && !store.preciseGranted())
                 now += str(store.shizukuEnabled()
                         ? R.string.overlay_also_needs_access
