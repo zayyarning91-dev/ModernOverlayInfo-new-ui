@@ -34,10 +34,11 @@ import java.util.Set;
  * Labels page renamed, with a pinned live preview, scrolling
  * mode chips, and Labels | Position &amp; style segments. The
  * Position &amp; style segment replaces the floating Adjust
- * button + Adjust sheet; entering it for the Landscape mode
- * keeps the fullscreen landscape flow (host-owned), and leaving
- * the segment, switching mode, Back or switching tab restores
- * portrait + the previous mode.
+ * button + Adjust sheet; the Landscape preview switch (Gaming /
+ * Landscape modes, v1.1.2) enters the fullscreen landscape flow
+ * (host-owned; Landscape defaults ON as before, Gaming OFF), and
+ * leaving the segment, switching mode, Back or switching tab
+ * restores portrait + the previous mode.
  *
  * Label rows are only drag handle + name/live value (or hidden
  * reason) + switch, plus an Access button on a precise row
@@ -109,6 +110,7 @@ final class OverlayScreen implements LabelSheet.Host {
     private TextView lyricsCardSub, broadcastCardSub;
     private Theme.ToggleView lyricsCardToggle, broadcastCardToggle;
     private TextView xValueView, yValueView;
+    private Theme.ToggleView landscapePreviewToggle;
     private LabelSheet openSheet;
     private String lastPreviewKey = null;
     private boolean dragging = false;
@@ -142,6 +144,7 @@ final class OverlayScreen implements LabelSheet.Host {
         lyricsCardSub = broadcastCardSub = null;
         lyricsCardToggle = broadcastCardToggle = null;
         xValueView = yValueView = null;
+        landscapePreviewToggle = null;
         undoSnapshot = null; undoModeId = undoMessage = null;
         lastPreviewKey = null; lastBannerText = null;
     }
@@ -501,10 +504,10 @@ final class OverlayScreen implements LabelSheet.Host {
     }
 
     /** Chip select edits that mode only; it never switches the
-     *  active overlay mode. Selecting Landscape on the Labels
-     *  segment stays portrait; on Position &amp; style it is
-     *  entering landscape adjust (fullscreen), and leaving
-     *  Landscape there exits it. */
+     *  active overlay mode. On Position &amp; style, selecting a
+     *  Gaming/Landscape mode whose Landscape preview is ON enters
+     *  landscape adjust (fullscreen); leaving to a mode without
+     *  it (or preview OFF) exits it. */
     private void selectEditMode(Store.Mode m) {
         if (m.id.equals(host.editModeId())) return;
         host.setEditModeId(m.id);
@@ -550,15 +553,27 @@ final class OverlayScreen implements LabelSheet.Host {
         syncLandscapeAdjust();
     }
 
-    /** Fullscreen landscape only while adjusting the Landscape
-     *  mode in Position &amp; style; every other state restores
-     *  portrait + previous mode via the host. */
+    /** Pure decision (JVM-testable): fullscreen landscape only
+     *  in Position &amp; style, editing a Gaming/Landscape mode,
+     *  with that mode's Landscape preview switch ON. */
+    static boolean wantLandscapePreview(int segment, String type,
+                                        boolean previewOn) {
+        return segment == SEG_POSITION && previewOn
+                && ("gaming".equals(type)
+                        || "landscape".equals(type));
+    }
+
+    /** Fullscreen landscape only while the Landscape preview
+     *  decision holds; every other state restores portrait +
+     *  previous mode via the host. enterLandscapeAdjust is
+     *  idempotent and retargets the real overlay when switching
+     *  Gaming &lt;-&gt; Landscape while already fullscreen. */
     private void syncLandscapeAdjust() {
-        boolean want = state.segment == SEG_POSITION
-                && "landscape".equals(editMode().type);
-        if (want && !host.landscapeAdjustActive())
-            host.enterLandscapeAdjust();
-        else if (!want && host.landscapeAdjustActive())
+        Store.Mode m = editMode();
+        boolean want = wantLandscapePreview(state.segment, m.type,
+                store.landscapePreview(m));
+        if (want) host.enterLandscapeAdjust();
+        else if (host.landscapeAdjustActive())
             host.exitLandscapeAdjust();
         refreshBanner();
     }
@@ -580,6 +595,7 @@ final class OverlayScreen implements LabelSheet.Host {
         lyricsCardSub = broadcastCardSub = null;
         lyricsCardToggle = broadcastCardToggle = null;
         xValueView = yValueView = null;
+        landscapePreviewToggle = null;
         if (state.segment == SEG_POSITION) buildPosition(contentHost);
         else buildLabelsSegment(contentHost);
     }
@@ -1272,6 +1288,9 @@ final class OverlayScreen implements LabelSheet.Host {
         Theme.margins(banner, ctx, 0, 0, 0, 4);
         page.addView(banner);
 
+        if ("gaming".equals(m.type) || "landscape".equals(m.type))
+            page.addView(landscapePreviewRow(m));
+
         page.addView(adjustSection(str(R.string.overlay_section_position)));
         LinearLayout groupSel = Theme.row(ctx);
         groupSel.setBackground(Theme.panel(ctx, Theme.PANEL3, 999, 0));
@@ -1435,6 +1454,63 @@ final class OverlayScreen implements LabelSheet.Host {
                 false);
         Theme.margins(saved, ctx, 2, 8, 0, 0);
         page.addView(saved);
+    }
+
+    /** Landscape preview switch (Gaming/Landscape only, v1.1.2):
+     *  ON = adjust in fullscreen landscape with the real overlay,
+     *  OFF = portrait. Remembered per mode, instant. */
+    private View landscapePreviewRow(final Store.Mode m) {
+        LinearLayout row = Theme.row(ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(Theme.panel(ctx, Theme.PANEL, 16,
+                Theme.ACCENT_DIS));
+        row.setPadding(Theme.dp(ctx, 13), Theme.dp(ctx, 8),
+                Theme.dp(ctx, 8), Theme.dp(ctx, 8));
+        row.setMinimumHeight(Theme.dp(ctx, 60));
+        Theme.margins(row, ctx, 0, 10, 0, 2);
+
+        FrameLayout iconBox = new FrameLayout(ctx);
+        iconBox.setBackground(Theme.panel(ctx, Theme.PANEL2, 12, 0));
+        Theme.IconView icon = new Theme.IconView(ctx, "image",
+                Theme.ACCENT_DIS);
+        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(
+                Theme.dp(ctx, 20), Theme.dp(ctx, 20));
+        ip.gravity = Gravity.CENTER;
+        iconBox.addView(icon, ip);
+        iconBox.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(iconBox, new LinearLayout.LayoutParams(
+                Theme.dp(ctx, 40), Theme.dp(ctx, 40)));
+
+        LinearLayout texts = Theme.col(ctx);
+        Theme.margins(texts, ctx, 12, 0, 8, 0);
+        texts.addView(Theme.text(ctx,
+                str(R.string.overlay_landscape_preview), 14.5f,
+                Theme.TEXT, true));
+        TextView sub = Theme.text(ctx,
+                str(R.string.overlay_landscape_preview_sub), 12,
+                Theme.SUB, false);
+        Theme.margins(sub, ctx, 0, 2, 0, 0);
+        texts.addView(sub);
+        row.addView(texts, Theme.lpW(ctx, 1));
+
+        landscapePreviewToggle = Theme.toggle(ctx,
+                store.landscapePreview(m));
+        landscapePreviewToggle.setContentDescription(str(
+                R.string.overlay_landscape_preview_desc, m.name));
+        landscapePreviewToggle.setOnCheckedChangeListener((v, on) -> {
+            store.setLandscapePreview(m, on);
+            DebugLog.log("MODE", "landscape preview "
+                    + (on ? "on" : "off") + " mode=" + m.id
+                    + " type=" + m.type);
+            syncLandscapeAdjust();
+        });
+        row.addView(landscapePreviewToggle);
+        row.setOnClickListener(v -> landscapePreviewToggle.toggle());
+        UiFactory.clickable(row,
+                str(R.string.overlay_landscape_preview_desc, m.name));
+        row.setForeground(UiFactory.rippleFg(ctx, 16));
+        return row;
     }
 
     private TextView adjustSection(String title) {

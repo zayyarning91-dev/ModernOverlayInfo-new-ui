@@ -4701,6 +4701,75 @@ public class DebugTests {
                 ok("game picker source readable "+e,false);
             }
         }
+
+        // Landscape preview switch (v1.1.2): Gaming/Landscape only,
+        // Landscape default ON, Gaming OFF, remembered per mode.
+        {
+            ok("landscape preview def landscape on",
+                Store.landscapePreviewDefault("landscape"));
+            ok("landscape preview def gaming off",
+                !Store.landscapePreviewDefault("gaming"));
+            ok("landscape preview def normal off",
+                !Store.landscapePreviewDefault("normal"));
+            ok("landscape preview def custom off",
+                !Store.landscapePreviewDefault("custom"));
+            ok("want preview gaming on position",
+                OverlayScreen.wantLandscapePreview(
+                    OverlayScreen.SEG_POSITION,"gaming",true));
+            ok("want preview landscape on position",
+                OverlayScreen.wantLandscapePreview(
+                    OverlayScreen.SEG_POSITION,"landscape",true));
+            ok("want preview gaming off stays portrait",
+                !OverlayScreen.wantLandscapePreview(
+                    OverlayScreen.SEG_POSITION,"gaming",false));
+            ok("want preview labels segment portrait",
+                !OverlayScreen.wantLandscapePreview(
+                    OverlayScreen.SEG_LABELS,"landscape",true));
+            ok("want preview normal never",
+                !OverlayScreen.wantLandscapePreview(
+                    OverlayScreen.SEG_POSITION,"normal",true));
+            ok("want preview custom never",
+                !OverlayScreen.wantLandscapePreview(
+                    OverlayScreen.SEG_POSITION,"custom",true));
+            ok("want preview charging never",
+                !OverlayScreen.wantLandscapePreview(
+                    OverlayScreen.SEG_POSITION,"charging",true));
+            ok("landscape preview schema dynamic key",
+                SettingsSchema.isLandscapePreviewKey(
+                    "landscape_preview_gaming")
+                &&SettingsSchema.entryFor(
+                    "landscape_preview_landscape")!=null
+                &&!SettingsSchema.isLandscapePreviewKey(
+                    "landscape_preview_")
+                &&!SettingsSchema.isLandscapePreviewKey(
+                    "bc_mode_gaming"));
+            try {
+                String ov2=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/com/modern/overlayinfo/newui/OverlayScreen.java")),"UTF-8");
+                String mn2=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
+                String st2=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/res/values/strings.xml")),"UTF-8");
+                ok("landscape preview switch row",
+                    ov2.contains("landscapePreviewRow(m)")
+                    &&ov2.contains("overlay_landscape_preview")
+                    &&st2.contains("Landscape preview")
+                    &&st2.contains(
+                        "Adjust label position in fullscreen landscape"));
+                ok("landscape preview instant persist+log",
+                    ov2.contains("setLandscapePreview(m, on)")
+                    &&ov2.contains("landscape preview "));
+                ok("landscape preview host gaming retarget",
+                    mn2.contains("landscape preview enter mode=")
+                    &&mn2.contains("landscape preview exit prev=")
+                    &&mn2.contains("exitLandscapeAdjust(); // sub-page"));
+            } catch (Exception e) {
+                ok("landscape preview source readable "+e,false);
+            }
+        }
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
     }

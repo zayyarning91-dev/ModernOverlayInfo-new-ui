@@ -253,8 +253,25 @@ final class SettingsSchema {
     static final String BC_MODE_PREFIX = "bc_mode_";
 
     static boolean isBcModeKey(String key) {
-        if (key == null || !key.startsWith(BC_MODE_PREFIX)) return false;
-        String id = key.substring(BC_MODE_PREFIX.length());
+        return isDynamicModeKey(key, BC_MODE_PREFIX);
+    }
+
+    /** Per-mode Landscape preview keys (v1.1.2):
+     *  landscape_preview_<modeId>, same dynamic-prefix treatment
+     *  as bc_mode_. Boolean, exportable/importable, never
+     *  privileged. Defaults are by mode type (Landscape ON,
+     *  Gaming OFF) and applied in Store, not here. */
+    static final String LANDSCAPE_PREVIEW_PREFIX =
+            "landscape_preview_";
+
+    static boolean isLandscapePreviewKey(String key) {
+        return isDynamicModeKey(key, LANDSCAPE_PREVIEW_PREFIX);
+    }
+
+    private static boolean isDynamicModeKey(String key,
+                                            String prefix) {
+        if (key == null || !key.startsWith(prefix)) return false;
+        String id = key.substring(prefix.length());
         return !id.isEmpty() && id.length() <= MAX_MODE_ID
                 && id.trim().equals(id);
     }
@@ -264,7 +281,8 @@ final class SettingsSchema {
     static Entry entryFor(String key) {
         Entry e = BY_KEY.get(key);
         if (e != null) return e;
-        return isBcModeKey(key) ? bool(key) : null;
+        return isBcModeKey(key) || isLandscapePreviewKey(key)
+                ? bool(key) : null;
     }
 
     /** Sanitized prefs: only schema keys, correct types, clamped /

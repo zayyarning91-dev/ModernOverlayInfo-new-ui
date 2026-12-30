@@ -423,6 +423,22 @@ final class Store {
         for (Mode m : modes) if (type.equals(m.type)) return m;
         return byId("normal");
     }
+    /** Landscape preview per mode (v1.1.2): only Gaming and
+     *  Landscape modes show the switch. Default preserves the
+     *  old behaviour: Landscape ON, Gaming (and others) OFF. */
+    static boolean landscapePreviewDefault(String type) {
+        return "landscape".equals(type);
+    }
+    boolean landscapePreview(Mode m) {
+        if (m == null) return false;
+        return getBool(SettingsSchema.LANDSCAPE_PREVIEW_PREFIX + m.id,
+                landscapePreviewDefault(m.type));
+    }
+    void setLandscapePreview(Mode m, boolean on) {
+        if (m == null) return;
+        putBool(SettingsSchema.LANDSCAPE_PREVIEW_PREFIX + m.id, on);
+    }
+
     String currentModeId() { return getStr("current_mode", "normal"); }
     Mode currentMode() { return byId(currentModeId()); }
     void setCurrentMode(String id) { putStr("current_mode", id); }
@@ -994,6 +1010,12 @@ final class Store {
                     && !"gaming".equals(m.type);
             p.put(SettingsSchema.BC_MODE_PREFIX + m.id,
                     getBool(SettingsSchema.BC_MODE_PREFIX + m.id, def));
+            // Landscape preview (v1.1.2): dynamic per-mode key,
+            // exported for the two types that show the switch.
+            if ("landscape".equals(m.type)
+                    || "gaming".equals(m.type))
+                p.put(SettingsSchema.LANDSCAPE_PREVIEW_PREFIX + m.id,
+                        landscapePreview(m));
         }
         root.put("prefs", p);
         root.put("labelColors", labelColorsObj());

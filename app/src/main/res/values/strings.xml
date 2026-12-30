@@ -306,6 +306,9 @@
     <string name="overlay_editing_only" formatted="false">Editing %1$s only</string>
     <string name="overlay_other_modes">Other modes are unaffected.</string>
     <string name="overlay_section_position">POSITION</string>
+    <string name="overlay_landscape_preview">Landscape preview</string>
+    <string name="overlay_landscape_preview_sub">Adjust label position in fullscreen landscape</string>
+    <string name="overlay_landscape_preview_desc" formatted="false">Landscape preview (%1$s)</string>
     <string name="overlay_section_text">TEXT</string>
     <string name="overlay_section_readability">READABILITY</string>
     <string name="overlay_x_label" formatted="false">%1$s X</string>

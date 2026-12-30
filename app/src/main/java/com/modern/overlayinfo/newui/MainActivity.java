@@ -481,21 +481,33 @@ public class MainActivity extends Activity
         }
         super.onBackPressed();
     }
-    /** Fullscreen immersive landscape ONLY while adjusting the
-     *  Landscape mode in Overlay Position & style, so the REAL
-     *  overlay position is visible live. Selecting the Landscape
-     *  chip on the Labels segment stays portrait. Current mode
-     *  temporarily switches to the Landscape edit mode, restored
-     *  on every exit (segment, mode chip, Back, tab switch). */
+    /** Fullscreen immersive landscape ONLY while the Landscape
+     *  preview switch is ON for the Gaming/Landscape edit mode in
+     *  Overlay Position & style (v1.1.2; Landscape defaults ON,
+     *  Gaming OFF), so the REAL overlay position is visible live.
+     *  Current mode temporarily switches to the edit mode,
+     *  restored on every exit (switch OFF, segment, mode chip,
+     *  Back, tab switch). Idempotent: re-entering while already
+     *  fullscreen retargets the overlay when the edit mode
+     *  switches Gaming <-> Landscape, keeping the original
+     *  previous mode for the eventual exit. */
     public void enterLandscapeAdjust() {
-        if (landscapeAdjust) { applyImmersive(true); return; }
-        landscapeAdjust = true;
-        modeBeforeLandscapeAdjust = store.currentModeId();
-        store.putStr("landscape_adjust_prev", modeBeforeLandscapeAdjust);
         Store.Mode em = editMode();
-        if ("landscape".equals(em.type) && !em.id.equals(store.currentModeId()))
+        boolean previewType = "landscape".equals(em.type)
+                || "gaming".equals(em.type);
+        if (!landscapeAdjust) {
+            landscapeAdjust = true;
+            modeBeforeLandscapeAdjust = store.currentModeId();
+            store.putStr("landscape_adjust_prev",
+                    modeBeforeLandscapeAdjust);
+            DebugLog.log("MODE", "landscape preview enter mode="
+                    + em.id + " type=" + em.type
+                    + " prev=" + modeBeforeLandscapeAdjust);
+        }
+        if (previewType && !em.id.equals(store.currentModeId())) {
             store.setCurrentMode(em.id);
-        OverlayService.modeChangedNow();
+            OverlayService.modeChangedNow();
+        }
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         applyImmersive(true);
     }
@@ -505,9 +517,12 @@ public class MainActivity extends Activity
         String prev = modeBeforeLandscapeAdjust;
         modeBeforeLandscapeAdjust = null;
         store.putStr("landscape_adjust_prev", "");
+        String curType = store.currentMode().type;
         if (prev != null && !prev.equals(store.currentModeId())
-                && "landscape".equals(store.currentMode().type))
+                && ("landscape".equals(curType)
+                        || "gaming".equals(curType)))
             store.setCurrentMode(store.byId(prev).id);
+        DebugLog.log("MODE", "landscape preview exit prev=" + prev);
         OverlayService.modeChangedNow();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         applyImmersive(false);
@@ -894,6 +909,7 @@ public class MainActivity extends Activity
     /** Pushed page (Debug mode / What's new!): back arrow, no tab bar. */
     public void showSubPage(String name) { showSubPage(name, null); }
     void showSubPage(String name, String returnTab) {
+        exitLandscapeAdjust(); // sub-page is portrait, like a tab switch
         captureNavScroll();
         // Same-page rebuilds (live refresh, return navigation) keep
         // the original Back target: Broadcast/Lyrics opened from
