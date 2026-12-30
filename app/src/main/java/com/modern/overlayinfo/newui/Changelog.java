@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 3. */
-    static final String CURRENT_VERSION = "1.1.1-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 4. */
+    static final String CURRENT_VERSION = "1.1.2-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,10 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Game apps picker: Settings > Game apps and Modes > Gaming > Choose game apps now list your installed apps with icons and search -- tap to select the games that trigger Gaming mode, no more typing package names. Selection saves instantly; packages you entered by hand that are not installed stay listed as Not installed so nothing is silently lost",
+            "Landscape preview switch in Overlay > Position & style for Gaming and Landscape modes: turn it on to adjust label position in fullscreen landscape with the real overlay, off for portrait. Landscape defaults on (as before), Gaming defaults off, and each mode remembers its own setting",
+            "v1.1.2-beta, versionCode 4; APK name ends with -new-ui"),
+        new Entry("v1.1.1-beta",
             "FPS fix: Real-time FPS / Frametime / 1% low never showed because Android 16 moved the framestats columns the parser read; columns are now read by header name, and games are measured from SurfaceFlinger present timestamps (root/Shizuku). Frame-source diagnostics are in the precise report and debug log. Not yet proven on device -- please test in a game with Gaming mode active",
             "Network timing options in the Network label sheet: Show above (default 30 KB/s), Hidden wait (default 3s) and Measure over (default 1s), applying to all modes with instant effect; below the threshold the label still hides immediately with its hide animation",
             "Global commemorative days expanded: Siblings Day, Best Friends Day, International Coffee Day, World Animal Day, World Kindness Day, International Men's Day, International Volunteer Day, plus computed Grandparents Day and World Smile Day; Mother's/Father's Day verified. Holidays still show only on the day itself",
