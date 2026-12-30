@@ -3004,9 +3004,31 @@ public class OverlayService extends Service {
      * - a manual pick while Auto is ON is an override: held until it
      *   expires (30 min) or the trigger signature changes.
      */
+    /** Pure decision (JVM-testable): Auto must not override the
+     *  temporary landscape-preview edit mode. The persisted
+     *  landscape_adjust_prev flag alone is not enough: after
+     *  process death it can be stale, so it only blocks while
+     *  our UI is actually foreground (adjust in progress);
+     *  MainActivity restores prev + clears it on startup. */
+    static boolean autoBlockedByLandscapeAdjust(String prev,
+                                                boolean uiForeground) {
+        return uiForeground && prev != null && !prev.isEmpty();
+    }
+    private long lastAutoBlockLogMs = 0;
+
     /** Returns true when the mode actually switched. */
     private boolean autoSwitch(Battery b) {
         long now = SystemClock.elapsedRealtime();
+        if (autoBlockedByLandscapeAdjust(
+                store.getStr("landscape_adjust_prev", ""),
+                appForeground())) {
+            if (now - lastAutoBlockLogMs >= 30000) {
+                lastAutoBlockLogMs = now;
+                DebugLog.log("MODE",
+                        "auto check skipped: landscape adjust");
+            }
+            return false;
+        }
         Store.Mode current = store.currentMode();
         boolean rawLandscape = getResources().getConfiguration().orientation
                 == android.content.res.Configuration.ORIENTATION_LANDSCAPE;

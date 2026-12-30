@@ -604,13 +604,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.2-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.3-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog four entries so far",Changelog.entries().size()==4);
+        ok("changelog five entries so far",Changelog.entries().size()==5);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.2-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.3-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -835,7 +835,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.2-beta"));
+            &&Changelog.latestVersion().equals("v1.1.3-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2747,7 +2747,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 4",build6.contains("VERSION_CODE=4"));
+            ok("version code 5",build6.contains("VERSION_CODE=5"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2837,11 +2837,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.2-beta")
-                    &&build192.contains("VERSION_CODE=4")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.3-beta")
+                    &&build192.contains("VERSION_CODE=5")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.2-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.3-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -4768,6 +4768,57 @@ public class DebugTests {
                     &&mn2.contains("exitLandscapeAdjust(); // sub-page"));
             } catch (Exception e) {
                 ok("landscape preview source readable "+e,false);
+            }
+        }
+        // Landscape Position usable (v1.1.3): compact header,
+        // tab bar hidden in adjust, Auto must not override the
+        // temporary preview edit mode.
+        {
+            ok("compact landscape tall enough",
+                OverlayScreen.compactHeader(800,2));
+            ok("compact short portrait",
+                OverlayScreen.compactHeader(500,1));
+            ok("portrait header unchanged",
+                !OverlayScreen.compactHeader(800,1));
+            ok("auto blocked during landscape adjust",
+                OverlayService.autoBlockedByLandscapeAdjust(
+                    "normal",true));
+            ok("auto not blocked stale flag background",
+                !OverlayService.autoBlockedByLandscapeAdjust(
+                    "normal",false));
+            ok("auto not blocked no flag",
+                !OverlayService.autoBlockedByLandscapeAdjust(
+                    "",true)
+                &&!OverlayService.autoBlockedByLandscapeAdjust(
+                    null,true));
+            try {
+                String ov3=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/com/modern/overlayinfo/newui/OverlayScreen.java")),"UTF-8");
+                String mn3=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/com/modern/overlayinfo/newui/MainActivity.java")),"UTF-8");
+                String sv3=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
+                ok("compact header layout",
+                    ov3.contains("compactHeader(cfg.screenHeightDp")
+                    &&ov3.contains("if (!compact) pinned.addView(titleRow())")
+                    &&ov3.contains("overlay compact header on"));
+                ok("tab bar hidden in adjust restored on exit",
+                    mn3.contains("navBar.setVisibility(View.GONE)")
+                    &&mn3.contains("landscape preview exit prev=")
+                    &&mn3.contains("navBar.setVisibility(View.VISIBLE)"));
+                ok("auto guard wired throttled log",
+                    sv3.contains("autoBlockedByLandscapeAdjust(")
+                    &&sv3.contains(
+                        "auto check skipped: landscape adjust")
+                    &&sv3.contains("lastAutoBlockLogMs"));
+                ok("restore prev gaming too",
+                    mn3.contains(
+                        "\"gaming\".equals(store.currentMode().type)"));
+            } catch (Exception e) {
+                ok("landscape usable source readable "+e,false);
             }
         }
         System.out.println("RESULT pass="+pass+" fail="+fail);

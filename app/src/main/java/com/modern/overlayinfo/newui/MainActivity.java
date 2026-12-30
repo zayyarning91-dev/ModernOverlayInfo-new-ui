@@ -232,7 +232,8 @@ public class MainActivity extends Activity
         // Process died mid landscape-adjust: restore the pre-adjust mode.
         String prevAdj = store.getStr("landscape_adjust_prev", "");
         if (!prevAdj.isEmpty()) {
-            if ("landscape".equals(store.currentMode().type))
+            if ("landscape".equals(store.currentMode().type)
+                    || "gaming".equals(store.currentMode().type))
                 store.setCurrentMode(store.byId(prevAdj).id);
             store.putStr("landscape_adjust_prev", "");
         }
@@ -510,6 +511,9 @@ public class MainActivity extends Activity
         }
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         applyImmersive(true);
+        // Immersive adjust: no tab bar stealing landscape height.
+        // Exit affordances stay: Landscape switch OFF and Back.
+        if (navBar != null) navBar.setVisibility(View.GONE);
     }
     public void exitLandscapeAdjust() {
         if (!landscapeAdjust) return;
@@ -526,6 +530,10 @@ public class MainActivity extends Activity
         OverlayService.modeChangedNow();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         applyImmersive(false);
+        if (navBar != null) {
+            navBar.setVisibility(View.VISIBLE);
+            buildNav();
+        }
     }
 
     /** Solid black status bar, content BELOW it (not fullscreen,
@@ -858,6 +866,7 @@ public class MainActivity extends Activity
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         navLp.setMargins(0, 0, 0, 0); // root bottom inset = safe area
+        if (landscapeAdjust) navBar.setVisibility(View.GONE);
         shell.addView(navBar, navLp);
         root.addView(shell, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -3694,7 +3703,8 @@ public class MainActivity extends Activity
                 // pre-adjust mode.
                 String prevAdj = store.getStr("landscape_adjust_prev", "");
                 if (!prevAdj.isEmpty()) {
-                    if ("landscape".equals(store.currentMode().type))
+                    if ("landscape".equals(store.currentMode().type)
+                    || "gaming".equals(store.currentMode().type))
                         store.setCurrentMode(store.byId(prevAdj).id);
                     store.putStr("landscape_adjust_prev", "");
                 }

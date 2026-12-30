@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 4. */
-    static final String CURRENT_VERSION = "1.1.2-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 5. */
+    static final String CURRENT_VERSION = "1.1.3-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,10 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Landscape Position & style is usable again: in landscape the Overlay header compacts (no title row, slim preview, chips and Labels/Position share one row) and the tab bar hides while landscape adjust is fullscreen, so the Landscape switch, group selector, D-pad and X/Y controls are on the first screen instead of below the fold",
+            "Auto switching no longer overrides the mode you are adjusting in landscape preview (editing Gaming no longer flips the overlay to Landscape); leaving adjust restores your previous mode and the tab bar",
+            "v1.1.3-beta, versionCode 5; APK name ends with -new-ui"),
+        new Entry("v1.1.2-beta",
             "Game apps picker: Settings > Game apps and Modes > Gaming > Choose game apps now list your installed apps with icons and search -- tap to select the games that trigger Gaming mode, no more typing package names. Selection saves instantly; packages you entered by hand that are not installed stay listed as Not installed so nothing is silently lost",
             "Landscape preview switch in Overlay > Position & style for Gaming and Landscape modes: turn it on to adjust label position in fullscreen landscape with the real overlay, off for portrait. Landscape defaults on (as before), Gaming defaults off, and each mode remembers its own setting",
             "v1.1.2-beta, versionCode 4; APK name ends with -new-ui"),

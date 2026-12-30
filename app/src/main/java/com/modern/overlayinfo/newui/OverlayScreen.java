@@ -93,6 +93,10 @@ final class OverlayScreen implements LabelSheet.Host {
     private final Store store;
     private final State state;
     private boolean disposed = false;
+    /** Short-screen/landscape compact pinned header (v1.1.3):
+     *  the portrait header filled ~75% of landscape height and
+     *  left Position controls below the fold. */
+    private boolean compact = false;
 
     // Live refs (updated in place; nulled by dispose()).
     private ScrollView scrollView;
@@ -200,18 +204,63 @@ final class OverlayScreen implements LabelSheet.Host {
 
     // ================= build =================
 
+    /** Pure decision (JVM-testable): compact header on short
+     *  screens or in landscape, portrait otherwise unchanged. */
+    static boolean compactHeader(int screenHeightDp, int orientation) {
+        return screenHeightDp < 600
+                || orientation
+                        == android.content.res.Configuration
+                                .ORIENTATION_LANDSCAPE;
+    }
+
     /** Pinned header (title, preview, banner, chips, segmented,
-     *  undo) above the scrolling segment content. */
+     *  undo) above the scrolling segment content. Compact
+     *  (landscape/short): no title row, slim preview strip,
+     *  single-line banner, chips + segmented + overflow share
+     *  one 48dp row, so the scroll content gets most of the
+     *  height and Position controls are in the first viewport. */
     void build(LinearLayout container) {
+        android.content.res.Configuration cfg =
+                ctx.getResources().getConfiguration();
+        compact = compactHeader(cfg.screenHeightDp, cfg.orientation);
+        if (compact)
+            DebugLog.log("MODE", "overlay compact header on h="
+                    + cfg.screenHeightDp + "dp");
         LinearLayout pinned = Theme.col(ctx);
-        pinned.setPadding(Theme.dp(ctx, 14), Theme.dp(ctx, 8),
-                Theme.dp(ctx, 14), 0);
-        pinned.addView(titleRow());
+        pinned.setPadding(Theme.dp(ctx, compact ? 10 : 14),
+                Theme.dp(ctx, compact ? 4 : 8),
+                Theme.dp(ctx, compact ? 10 : 14), 0);
+        if (!compact) pinned.addView(titleRow());
         pinned.addView(previewCard());
         bannerHost = Theme.col(ctx);
         pinned.addView(bannerHost);
-        pinned.addView(chipsRow());
-        pinned.addView(segmentedRow());
+        if (compact) {
+            LinearLayout row = Theme.row(ctx);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(chipsRow(), Theme.lpW(ctx, 1));
+            View seg = segmentedRow();
+            Theme.margins(seg, ctx, 8, 0, 0, 0);
+            row.addView(seg, new LinearLayout.LayoutParams(
+                    Theme.dp(ctx, Math.min(340,
+                            Math.max(220,
+                                    cfg.screenWidthDp * 45 / 100))),
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView overflow = Theme.text(ctx, "⋮", 20, Theme.SUB,
+                    true);
+            overflow.setGravity(Gravity.CENTER);
+            UiFactory.clickable(overflow,
+                    str(R.string.overlay_more));
+            overflow.setForeground(UiFactory.rippleFg(ctx, 999));
+            overflow.setOnClickListener(this::showOverflow);
+            row.addView(overflow, new LinearLayout.LayoutParams(
+                    Theme.dp(ctx, UiFactory.MIN_TOUCH_DP),
+                    Theme.dp(ctx, UiFactory.MIN_TOUCH_DP)));
+            Theme.margins(row, ctx, 0, 0, 0, 6);
+            pinned.addView(row);
+        } else {
+            pinned.addView(chipsRow());
+            pinned.addView(segmentedRow());
+        }
         undoHost = Theme.col(ctx);
         pinned.addView(undoHost);
         container.addView(pinned, Theme.full());
@@ -220,8 +269,10 @@ final class OverlayScreen implements LabelSheet.Host {
         UiFactory.scrollable(scrollView);
         scrollView.setBackgroundColor(Theme.BG);
         LinearLayout page = Theme.col(ctx);
-        page.setPadding(Theme.dp(ctx, 14), Theme.dp(ctx, 4),
-                Theme.dp(ctx, 14), Theme.dp(ctx, 24));
+        page.setPadding(Theme.dp(ctx, compact ? 10 : 14),
+                Theme.dp(ctx, compact ? 2 : 4),
+                Theme.dp(ctx, compact ? 10 : 14),
+                Theme.dp(ctx, compact ? 16 : 24));
         contentHost = Theme.col(ctx);
         page.addView(contentHost);
         scrollView.addView(page, new ScrollView.LayoutParams(
@@ -278,15 +329,16 @@ final class OverlayScreen implements LabelSheet.Host {
      *  controls below are never covered. Dark/Light is
      *  preview-only and writes no overlay setting. */
     private View previewCard() {
-        boolean shortScreen = ctx.getResources().getConfiguration()
-                .screenHeightDp < 600;
+        boolean shortScreen = compact;
         LinearLayout card = Theme.col(ctx);
         card.setBackground(Theme.panel(ctx, Theme.PANEL, 20,
                 Theme.BORDER_SOFT));
-        card.setPadding(Theme.dp(ctx, 14),
-                Theme.dp(ctx, shortScreen ? 8 : 12),
-                Theme.dp(ctx, 14), Theme.dp(ctx, shortScreen ? 8 : 12));
-        Theme.margins(card, ctx, 0, 4, 0, 10);
+        card.setPadding(Theme.dp(ctx, shortScreen ? 8 : 14),
+                Theme.dp(ctx, shortScreen ? 5 : 12),
+                Theme.dp(ctx, shortScreen ? 8 : 14),
+                Theme.dp(ctx, shortScreen ? 5 : 12));
+        Theme.margins(card, ctx, 0, shortScreen ? 2 : 4, 0,
+                shortScreen ? 6 : 10);
         if (!shortScreen) {
             LinearLayout head = Theme.row(ctx);
             head.setGravity(Gravity.CENTER_VERTICAL);
@@ -304,8 +356,8 @@ final class OverlayScreen implements LabelSheet.Host {
         }
         previewStrip = Theme.row(ctx);
         previewStrip.setPadding(Theme.dp(ctx, 12),
-                Theme.dp(ctx, shortScreen ? 8 : 14),
-                Theme.dp(ctx, 12), Theme.dp(ctx, shortScreen ? 8 : 14));
+                Theme.dp(ctx, shortScreen ? 5 : 14),
+                Theme.dp(ctx, 12), Theme.dp(ctx, shortScreen ? 5 : 14));
         previewLeft = previewTextView(Gravity.LEFT);
         previewCenter = previewTextView(Gravity.CENTER);
         previewRight = previewTextView(Gravity.RIGHT);
@@ -454,10 +506,19 @@ final class OverlayScreen implements LabelSheet.Host {
         LinearLayout banner = Theme.col(ctx);
         banner.setBackground(Theme.panel(ctx, Theme.WARN_BG, 14,
                 Theme.WARN));
-        banner.setPadding(Theme.dp(ctx, 14), Theme.dp(ctx, 8),
-                Theme.dp(ctx, 14), Theme.dp(ctx, 8));
-        banner.addView(Theme.text(ctx, text, 13.5f, Theme.WARN, true));
-        Theme.margins(banner, ctx, 0, 0, 0, 10);
+        banner.setPadding(Theme.dp(ctx, compact ? 10 : 14),
+                Theme.dp(ctx, compact ? 5 : 8),
+                Theme.dp(ctx, compact ? 10 : 14),
+                Theme.dp(ctx, compact ? 5 : 8));
+        TextView bannerText = Theme.text(ctx, text,
+                compact ? 12.5f : 13.5f, Theme.WARN, true);
+        if (compact) {
+            bannerText.setSingleLine(true);
+            bannerText.setEllipsize(
+                    android.text.TextUtils.TruncateAt.END);
+        }
+        banner.addView(bannerText);
+        Theme.margins(banner, ctx, 0, 0, 0, compact ? 6 : 10);
         bannerHost.addView(banner);
     }
 
@@ -467,7 +528,7 @@ final class OverlayScreen implements LabelSheet.Host {
         chipRow = Theme.row(ctx);
         rebuildChips();
         chipScroll.addView(chipRow);
-        Theme.margins(chipScroll, ctx, 0, 0, 0, 10);
+        Theme.margins(chipScroll, ctx, 0, 0, 0, compact ? 0 : 10);
         return chipScroll;
     }
 
@@ -479,8 +540,10 @@ final class OverlayScreen implements LabelSheet.Host {
             TextView chip = Theme.pillButton(ctx,
                     (sel ? "✓ " : "") + m.name, sel, v -> selectEditMode(m));
             chip.setTextSize(13);
-            chip.setPadding(Theme.dp(ctx, 14), Theme.dp(ctx, 9),
-                    Theme.dp(ctx, 14), Theme.dp(ctx, 9));
+            chip.setPadding(Theme.dp(ctx, compact ? 12 : 14),
+                    Theme.dp(ctx, compact ? 6 : 9),
+                    Theme.dp(ctx, compact ? 12 : 14),
+                    Theme.dp(ctx, compact ? 6 : 9));
             chip.setSelected(sel);
             Theme.margins(chip, ctx, 0, 0, 8, 0);
             chipRow.addView(chip);
@@ -525,7 +588,7 @@ final class OverlayScreen implements LabelSheet.Host {
         segmentRow.setBackground(Theme.panel(ctx, Theme.PANEL2, 999, 0));
         segmentRow.setPadding(Theme.dp(ctx, 4), Theme.dp(ctx, 4),
                 Theme.dp(ctx, 4), Theme.dp(ctx, 4));
-        Theme.margins(segmentRow, ctx, 0, 0, 0, 10);
+        Theme.margins(segmentRow, ctx, 0, 0, 0, compact ? 0 : 10);
         TextView labels = segPill(str(R.string.overlay_segment_labels));
         labels.setOnClickListener(v -> setSegment(SEG_LABELS));
         TextView position = segPill(str(R.string.overlay_segment_position));
@@ -1275,6 +1338,10 @@ final class OverlayScreen implements LabelSheet.Host {
      *  hero tiles, same ranges/defaults/keys, instant apply. */
     private void buildPosition(LinearLayout page) {
         Store.Mode m = editMode();
+        // Compact landscape: the pinned banner already says
+        // editing-vs-active; repeating it here pushed the
+        // Landscape switch/group/dpad below the fold.
+        if (!compact) {
         LinearLayout banner = Theme.col(ctx);
         banner.setBackground(Theme.panel(ctx, Theme.WARN_BG, 14,
                 Theme.WARN));
@@ -1287,6 +1354,7 @@ final class OverlayScreen implements LabelSheet.Host {
                 12, Theme.SUB, false));
         Theme.margins(banner, ctx, 0, 0, 0, 4);
         page.addView(banner);
+        }
 
         if ("gaming".equals(m.type) || "landscape".equals(m.type))
             page.addView(landscapePreviewRow(m));
@@ -1307,7 +1375,7 @@ final class OverlayScreen implements LabelSheet.Host {
             });
             groupSel.addView(t, Theme.lpW(ctx, 1));
         }
-        Theme.margins(groupSel, ctx, 0, 0, 0, 12);
+        Theme.margins(groupSel, ctx, 0, 0, 0, compact ? 8 : 12);
         page.addView(groupSel);
 
         LinearLayout posRow = Theme.row(ctx);
@@ -1466,8 +1534,8 @@ final class OverlayScreen implements LabelSheet.Host {
                 Theme.ACCENT_DIS));
         row.setPadding(Theme.dp(ctx, 13), Theme.dp(ctx, 8),
                 Theme.dp(ctx, 8), Theme.dp(ctx, 8));
-        row.setMinimumHeight(Theme.dp(ctx, 60));
-        Theme.margins(row, ctx, 0, 10, 0, 2);
+        row.setMinimumHeight(Theme.dp(ctx, compact ? 54 : 60));
+        Theme.margins(row, ctx, 0, compact ? 4 : 10, 0, 2);
 
         FrameLayout iconBox = new FrameLayout(ctx);
         iconBox.setBackground(Theme.panel(ctx, Theme.PANEL2, 12, 0));
@@ -1515,7 +1583,8 @@ final class OverlayScreen implements LabelSheet.Host {
 
     private TextView adjustSection(String title) {
         TextView t = Theme.section(ctx, title);
-        Theme.margins(t, ctx, 0, 16, 0, 8);
+        Theme.margins(t, ctx, 0, compact ? 8 : 16, 0,
+                compact ? 4 : 8);
         return t;
     }
 
