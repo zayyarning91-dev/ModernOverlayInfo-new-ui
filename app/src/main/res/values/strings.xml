@@ -72,6 +72,32 @@
     <string name="settings_game_apps">Game apps</string>
     <string name="settings_game_apps_sub">For Gaming detection</string>
     <string name="settings_game_apps_hint">Package names, comma separated</string>
+    <plurals name="settings_game_apps_count">
+        <item quantity="one">%1$d app selected · Gaming detection</item>
+        <item quantity="other">%1$d apps selected · Gaming detection</item>
+    </plurals>
+
+    <!-- Game apps picker (v1.1.2) -->
+    <string name="game_apps_title">Game apps</string>
+    <string name="game_apps_sub">Gaming mode starts when one of these apps is in front</string>
+    <string name="game_apps_search_hint">Search apps</string>
+    <plurals name="game_apps_selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <string name="game_apps_tap_hint">Tap to select</string>
+    <string name="game_apps_loading">Loading apps…</string>
+    <string name="game_apps_empty">No launchable apps found</string>
+    <string name="game_apps_no_results">No apps match your search</string>
+    <string name="game_apps_not_installed" formatted="false">%1$s · Not installed</string>
+    <string name="game_apps_toggle_desc" formatted="false">%1$s game app</string>
+    <string name="game_apps_row_desc" formatted="false">%1$s, %2$s</string>
+    <string name="game_apps_done">Done</string>
+    <string name="modes_menu_choose_game_apps">Choose game apps</string>
+    <plurals name="modes_trigger_game_count">
+        <item quantity="one">When a game app is open · %1$d selected</item>
+        <item quantity="other">When a game app is open · %1$d selected</item>
+    </plurals>
 
     <!-- Alerts -->
     <string name="settings_charging_alerts">Charging alerts</string>

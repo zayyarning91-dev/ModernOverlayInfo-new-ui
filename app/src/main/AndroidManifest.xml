@@ -19,6 +19,11 @@
 
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- Game apps picker: launchable apps only. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application

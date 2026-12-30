@@ -35,7 +35,7 @@ import android.widget.TextView;
  * export schema; Draggable moves to Overlay Position &amp; style).
  * There is no overlay master switch in Settings.
  */
-final class SettingsScreen {
+final class SettingsScreen implements GameApps.Host {
 
     /** Callbacks into the host Activity. */
     interface Host {
@@ -65,6 +65,7 @@ final class SettingsScreen {
         void onPreviewInvalidated();
         void resetAllSettings();
         String memoryBreakdown();
+        void applyDialogBars(AlertDialog dialog);
     }
 
     private final Host host;
@@ -83,6 +84,7 @@ final class SettingsScreen {
     private Theme.ToggleView lyricsMasterToggle, broadcastMasterToggle;
     private TextView lyricsMasterSub, broadcastMasterSub;
     private TextView alertSoundName, designCapacitySub, gameAppsSub;
+    private GameApps gameAppsPicker;
 
     SettingsScreen(Host host) {
         this.host = host;
@@ -102,6 +104,21 @@ final class SettingsScreen {
         lyricsMasterToggle = broadcastMasterToggle = null;
         lyricsMasterSub = broadcastMasterSub = null;
         alertSoundName = designCapacitySub = gameAppsSub = null;
+        if (gameAppsPicker != null) {
+            gameAppsPicker.dispose();
+            gameAppsPicker = null;
+        }
+    }
+
+    // ---- GameApps.Host ----
+    public Context context() { return ctx; }
+    public Store store() { return store; }
+    public void applyDialogBars(AlertDialog dialog) {
+        host.applyDialogBars(dialog);
+    }
+    public void onGameAppsChanged() {
+        if (gameAppsSub != null)
+            gameAppsSub.setText(gameAppsStatusText());
     }
 
     private String str(int resId) { return ctx.getString(resId); }
@@ -801,36 +818,21 @@ final class SettingsScreen {
     private View gameAppsRow() {
         View row = accessRow("game", R.string.settings_game_apps,
                 gameAppsStatusText(), v -> {
-                    EditText input = new EditText(ctx);
-                    input.setHint(str(R.string.settings_game_apps_hint));
-                    input.setText(store.getStr("game_packages", ""));
-                    input.setContentDescription(
-                            str(R.string.settings_game_apps));
-                    new AlertDialog.Builder(ctx)
-                            .setTitle(str(R.string.settings_game_apps))
-                            .setView(input)
-                            .setPositiveButton(str(R.string.settings_save),
-                                    (d, w) -> {
-                                        store.putStr("game_packages",
-                                                input.getText().toString()
-                                                        .trim());
-                                        if (gameAppsSub != null)
-                                            gameAppsSub.setText(
-                                                    gameAppsStatusText());
-                                        OverlayService.autoCheckNow();
-                                    })
-                            .setNegativeButton(str(R.string.settings_cancel),
-                                    null)
-                            .show();
+                    if (gameAppsPicker != null)
+                        gameAppsPicker.dispose();
+                    gameAppsPicker = new GameApps(this);
+                    gameAppsPicker.show();
                 });
         gameAppsSub = rowSub(row);
         return row;
     }
 
     private String gameAppsStatusText() {
-        String packages = store.getStr("game_packages", "").trim();
-        return packages.isEmpty() ? str(R.string.settings_game_apps_sub)
-                : packages;
+        int n = GameApps.parsePackages(
+                store.getStr("game_packages", "")).size();
+        return n == 0 ? str(R.string.settings_game_apps_sub)
+                : ctx.getResources().getQuantityString(
+                        R.plurals.settings_game_apps_count, n, n);
     }
 
     private View appMemoryRow() {

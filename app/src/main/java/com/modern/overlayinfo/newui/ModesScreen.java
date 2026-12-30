@@ -47,7 +47,7 @@ import java.util.Map;
  * added: refresh is foreground-only, in place, on resume and on
  * current_mode changes, so scroll and focus survive.
  */
-final class ModesScreen {
+final class ModesScreen implements GameApps.Host {
 
     /** Callbacks into the host Activity. */
     interface Host {
@@ -61,6 +61,7 @@ final class ModesScreen {
         void setOverlay(boolean on);
         /** Go to the Overlay tab editing this mode. */
         void editModeOverlay(Store.Mode m);
+        void applyDialogBars(AlertDialog dialog);
     }
 
     private final Host host;
@@ -73,6 +74,7 @@ final class ModesScreen {
     private TextView whyText;
     private LinearLayout cardsHost, undoHost;
     private final Map<String, CardRefs> cardRefs = new LinkedHashMap<>();
+    private GameApps gameAppsPicker;
 
     // Delete-undo snapshot: the deleted mode's own modes-JSON
     // object, its list index, and whether it was current.
@@ -103,7 +105,19 @@ final class ModesScreen {
         cardsHost = undoHost = null;
         cardRefs.clear();
         undoJson = undoName = null;
+        if (gameAppsPicker != null) {
+            gameAppsPicker.dispose();
+            gameAppsPicker = null;
+        }
     }
+
+    // ---- GameApps.Host ----
+    public Context context() { return ctx; }
+    public Store store() { return store; }
+    public void applyDialogBars(AlertDialog dialog) {
+        host.applyDialogBars(dialog);
+    }
+    public void onGameAppsChanged() { refreshInPlace(); }
 
     private String str(int resId) { return ctx.getString(resId); }
     private String str(int resId, Object... args) {
@@ -561,7 +575,14 @@ final class ModesScreen {
             case "landscape":
                 return str(R.string.modes_trigger_sideways);
             case "charging": return str(R.string.modes_trigger_plugged);
-            case "gaming": return str(R.string.modes_trigger_game);
+            case "gaming": {
+                int n = GameApps.parsePackages(
+                        store.getStr("game_packages", "")).size();
+                return n == 0 ? str(R.string.modes_trigger_game)
+                        : ctx.getResources().getQuantityString(
+                                R.plurals.modes_trigger_game_count,
+                                n, n);
+            }
             default: break;
         }
         switch (m.trigger) {
@@ -633,6 +654,9 @@ final class ModesScreen {
             menu.getMenu().add(0, 5, 4,
                     str(R.string.modes_menu_delete));
         }
+        if ("gaming".equals(m.type))
+            menu.getMenu().add(0, 6, 5,
+                    str(R.string.modes_menu_choose_game_apps));
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1: host.editModeOverlay(m); break;
@@ -649,6 +673,13 @@ final class ModesScreen {
                 }
                 case 4: chooseTrigger(m); break;
                 case 5: confirmDelete(m); break;
+                case 6: {
+                    if (gameAppsPicker != null)
+                        gameAppsPicker.dispose();
+                    gameAppsPicker = new GameApps(this);
+                    gameAppsPicker.show();
+                    break;
+                }
             }
             return true;
         });

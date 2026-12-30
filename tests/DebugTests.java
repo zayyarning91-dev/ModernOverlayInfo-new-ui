@@ -4628,6 +4628,79 @@ public class DebugTests {
                 &&!Broadcast.sameDate("2026-1-6",2026,1,5)
                 &&!Broadcast.sameDate("junk",2026,1,5));
         }
+
+        // Game apps picker (v1.1.2): same game_packages format the
+        // trigger parses; missing manual packages preserved.
+        {
+            eq("game pkgs parse comma+space dedupe",
+                GameApps.parsePackages("com.a.game, com.b.game  com.a.game,,"),
+                new java.util.LinkedHashSet<>(Arrays.asList(
+                    "com.a.game","com.b.game")));
+            eq("game pkgs parse empty",
+                GameApps.parsePackages("  ").size(),0);
+            eq("game pkgs parse null",
+                GameApps.parsePackages(null).size(),0);
+            eq("game pkgs serialize",
+                GameApps.serializePackages(Arrays.asList(
+                    "com.a.game"," com.b.game ","")),
+                "com.a.game,com.b.game");
+            java.util.List<GameApps.AppEntry> gaInstalled=Arrays.asList(
+                new GameApps.AppEntry("com.zeta","Zeta",true),
+                new GameApps.AppEntry("com.alpha","Alpha",true),
+                new GameApps.AppEntry("com.mid","Mid Game",true));
+            java.util.Set<String> gaSel=GameApps.parsePackages(
+                "com.mid,com.gone.game");
+            java.util.List<GameApps.AppEntry> gaMerged=
+                GameApps.withMissing(gaInstalled,gaSel);
+            eq("game apps missing preserved",gaMerged.size(),4);
+            ok("game apps missing flagged",
+                gaMerged.stream().anyMatch(e->e.pkg.equals("com.gone.game")
+                    &&!e.installed));
+            java.util.List<GameApps.AppEntry> gaSorted=
+                GameApps.sortSelectedFirst(gaMerged,gaSel);
+            eq("game apps selected first alpha",
+                gaSorted.get(0).pkg+","+gaSorted.get(1).pkg+","
+                    +gaSorted.get(2).pkg+","+gaSorted.get(3).pkg,
+                "com.gone.game,com.mid,com.alpha,com.zeta");
+            eq("game apps filter name",
+                GameApps.filter(gaSorted,"mid").size(),1);
+            eq("game apps filter package",
+                GameApps.filter(gaSorted,"COM.ZETA").size(),1);
+            eq("game apps filter empty all",
+                GameApps.filter(gaSorted," ").size(),4);
+            eq("game apps filter none",
+                GameApps.filter(gaSorted,"nope").size(),0);
+            try {
+                String ga=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/com/modern/overlayinfo/newui/GameApps.java")),"UTF-8");
+                String man=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/AndroidManifest.xml")),"UTF-8");
+                String set=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/com/modern/overlayinfo/newui/SettingsScreen.java")),"UTF-8");
+                String mod=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/com/modern/overlayinfo/newui/ModesScreen.java")),"UTF-8");
+                ok("game picker launcher query no broad perm",
+                    ga.contains("CATEGORY_LAUNCHER")
+                    &&man.contains("android.intent.category.LAUNCHER")
+                    &&!man.contains("QUERY_ALL_PACKAGES"));
+                ok("game picker instant save same key",
+                    ga.contains("putStr(\"game_packages\"")
+                    &&ga.contains("OverlayService.autoCheckNow()")
+                    &&ga.contains("game apps selected="));
+                ok("game picker both entry points",
+                    set.contains("new GameApps(this)")
+                    &&mod.contains("modes_menu_choose_game_apps")
+                    &&mod.contains("new GameApps(this)"));
+                ok("game picker excludes own pkg",
+                    ga.contains("pkg.equals(own)"));
+            } catch (Exception e) {
+                ok("game picker source readable "+e,false);
+            }
+        }
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
     }
