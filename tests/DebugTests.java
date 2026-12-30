@@ -4564,6 +4564,70 @@ public class DebugTests {
                 Battery.networkVisible(50*1024,50)
                 &&!Battery.networkVisible(49*1024,50));
         }
+
+        // Global commemorative days (v1.1.1): computed + expanded,
+        // day itself only, never before.
+        {
+            java.util.Calendar c2=java.util.Calendar.getInstance();
+            c2.clear(); c2.set(2026,4,10,12,0); // Sun 10 May 2026
+            ok("bc mothers day 2026",Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("Mother's Day"));
+            c2.clear(); c2.set(2026,4,9,12,0);
+            ok("bc mothers day not before",!Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("Mother's Day"));
+            c2.clear(); c2.set(2026,5,21,12,0); // Sun 21 Jun 2026
+            ok("bc fathers day 2026",Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("Father's Day"));
+            c2.clear(); c2.set(2026,5,20,12,0);
+            ok("bc fathers day not before",!Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("Father's Day"));
+            c2.clear(); c2.set(2026,8,13,12,0); // Sun 13 Sep 2026
+            ok("bc grandparents day 2026",Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("Grandparents Day"));
+            c2.clear(); c2.set(2026,8,6,12,0); // Sun before, not it
+            ok("bc grandparents not early sunday",
+                !Broadcast.todayWorldObservances(c2.getTimeInMillis())
+                    .toString().contains("Grandparents Day"));
+            c2.clear(); c2.set(2026,9,2,12,0); // Fri 2 Oct 2026
+            ok("bc smile day 2026",Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("World Smile Day"));
+            c2.clear(); c2.set(2026,3,10,12,0);
+            ok("bc siblings day",Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("Siblings Day"));
+            c2.clear(); c2.set(2026,5,8,12,0);
+            String jun8=Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString();
+            ok("bc best friends + oceans",jun8.contains("Best Friends Day")
+                &&jun8.contains("World Oceans Day"));
+            c2.clear(); c2.set(2026,9,1,12,0);
+            String oct1=Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString();
+            ok("bc coffee + older persons",oct1.contains("Coffee Day")
+                &&oct1.contains("Older Persons"));
+            c2.clear(); c2.set(2026,9,4,12,0);
+            ok("bc animal day",Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("World Animal Day"));
+            c2.clear(); c2.set(2026,10,13,12,0);
+            ok("bc kindness day",Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("Kindness Day"));
+            c2.clear(); c2.set(2026,10,19,12,0);
+            ok("bc mens day",Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("Men's Day"));
+            c2.clear(); c2.set(2026,11,5,12,0);
+            ok("bc volunteer day",Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("Volunteer Day"));
+            c2.clear(); c2.set(2026,11,30,12,0); // 30 Dec: no NYE yet
+            ok("bc nye not before day",!Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("New Year's Eve"));
+            c2.clear(); c2.set(2026,11,31,12,0);
+            ok("bc nye on day",Broadcast.todayWorldObservances(
+                c2.getTimeInMillis()).toString().contains("New Year's Eve"));
+            ok("bc sameDate padded+unpadded",
+                Broadcast.sameDate("2026-01-05",2026,1,5)
+                &&Broadcast.sameDate("2026-1-5",2026,1,5)
+                &&!Broadcast.sameDate("2026-1-6",2026,1,5)
+                &&!Broadcast.sameDate("junk",2026,1,5));
+        }
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
     }

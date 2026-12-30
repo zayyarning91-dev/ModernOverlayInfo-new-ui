@@ -1576,12 +1576,14 @@ final class Broadcast {
             {3, 20, "International Day of Happiness"},
             {3, 21, "World Poetry Day"}, {3, 22, "World Water Day"},
             {4, 1, "April Fools' Day"}, {4, 7, "World Health Day"},
+            {4, 10, "Siblings Day"},
             {4, 22, "Earth Day"}, {4, 23, "World Book Day"},
             {5, 1, "Labour Day"}, {5, 3, "World Press Freedom Day"},
             {5, 15, "International Day of Families"},
             {5, 31, "World No Tobacco Day"},
             {6, 1, "International Children's Day"},
             {6, 5, "World Environment Day"}, {6, 8, "World Oceans Day"},
+            {6, 8, "Best Friends Day"},
             {6, 14, "World Blood Donor Day"}, {6, 20, "World Refugee Day"},
             {6, 21, "International Day of Yoga"},
             {7, 11, "World Population Day"}, {7, 18, "Nelson Mandela Day"},
@@ -1592,11 +1594,16 @@ final class Broadcast {
             {9, 15, "International Day of Democracy"},
             {9, 21, "International Day of Peace"},
             {10, 1, "International Day of Older Persons"},
+            {10, 1, "International Coffee Day"},
+            {10, 4, "World Animal Day"},
             {10, 5, "World Teachers' Day"}, {10, 10, "World Mental Health Day"},
             {10, 16, "World Food Day"}, {10, 24, "United Nations Day"},
-            {10, 31, "Halloween"}, {11, 14, "World Diabetes Day"},
+            {10, 31, "Halloween"}, {11, 13, "World Kindness Day"},
+            {11, 14, "World Diabetes Day"},
+            {11, 19, "International Men's Day"},
             {11, 20, "World Children's Day"}, {12, 1, "World AIDS Day"},
             {12, 3, "International Day of Persons with Disabilities"},
+            {12, 5, "International Volunteer Day"},
             {12, 10, "Human Rights Day"}, {12, 25, "Christmas Day"},
             {12, 26, "Boxing Day"}, {12, 31, "New Year's Eve"}};
     static List<String> todayWorldObservances(long nowMs) {
@@ -1608,14 +1615,24 @@ final class Broadcast {
         for (Object[] w : WORLD)
             if ((Integer) w[0] == mo && (Integer) w[1] == d)
                 out.add(w[2] + " \u00B7 Today");
-        // Computed: Mother's Day 2nd Sunday of May,
-        // Father's Day 3rd Sunday of June.
-        if (mo == 5 && now.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY
-                && d >= 8 && d <= 14)
+        // Computed commemorative days, day itself only:
+        // Mother's Day 2nd Sunday of May, Father's Day 3rd
+        // Sunday of June, Grandparents Day Sunday after the
+        // first Monday of September, World Smile Day 1st
+        // Friday of October.
+        int dow = now.get(Calendar.DAY_OF_WEEK);
+        if (mo == 5 && dow == Calendar.SUNDAY && d >= 8 && d <= 14)
             out.add("Mother's Day \u00B7 Today");
-        if (mo == 6 && now.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY
-                && d >= 15 && d <= 21)
+        if (mo == 6 && dow == Calendar.SUNDAY && d >= 15 && d <= 21)
             out.add("Father's Day \u00B7 Today");
+        if (mo == 9 && dow == Calendar.SUNDAY && d >= 7 && d <= 13) {
+            // Sunday after first Monday: first Monday is day
+            // 1..7, so that Sunday is day 7..13 and the Monday
+            // before it (d-6) is in 1..7.
+            out.add("Grandparents Day \u00B7 Today");
+        }
+        if (mo == 10 && dow == Calendar.FRIDAY && d <= 7)
+            out.add("World Smile Day \u00B7 Today");
         return out;
     }
     /** Cache identity: country + year. State is a local filter,
@@ -1631,9 +1648,9 @@ final class Broadcast {
     static List<String> todayLocalHolidays(Store s, long nowMs) {
         Calendar now = Calendar.getInstance();
         now.setTimeInMillis(nowMs);
-        String today = now.get(Calendar.YEAR) + "-"
-                + (now.get(Calendar.MONTH) + 1) + "-"
-                + now.get(Calendar.DAY_OF_MONTH);
+        int ty = now.get(Calendar.YEAR);
+        int tm = now.get(Calendar.MONTH) + 1;
+        int td = now.get(Calendar.DAY_OF_MONTH);
         String sub = subdivisionCode(s);
         List<String> out = new ArrayList<>();
         String cache = s.getStr("bc_holiday_cache", "");
@@ -1641,7 +1658,8 @@ final class Broadcast {
                 .equals(s.getStr("bc_holiday_key", ""))) {
             for (String line : cache.split("\n")) {
                 String[] parts = line.split("\\|", -1);
-                if (parts.length < 3 || !parts[0].equals(today)) continue;
+                if (parts.length < 3
+                        || !sameDate(parts[0], ty, tm, td)) continue;
                 boolean national = "*".equals(parts[2]);
                 boolean mine = !sub.isEmpty()
                         && ("," + parts[2] + ",").contains("," + sub + ",");
@@ -1656,6 +1674,17 @@ final class Broadcast {
             if (!t.isEmpty()) out.add(t);
         }
         return out;
+    }
+    /** Cache date equals y/m/d, padded or unpadded. Pure. */
+    static boolean sameDate(String cacheDate, int y, int m, int d) {
+        if (cacheDate == null) return false;
+        String[] p = cacheDate.trim().split("-");
+        if (p.length != 3) return false;
+        try {
+            return Integer.parseInt(p[0]) == y
+                    && Integer.parseInt(p[1]) == m
+                    && Integer.parseInt(p[2]) == d;
+        } catch (Exception e) { return false; }
     }
     static String malaysiaFixedToday(long nowMs) {
         Calendar now = Calendar.getInstance();
