@@ -5,8 +5,8 @@
 It installs beside the original app with its own fresh settings and data.
 
 - Package: `com.modern.overlayinfo.newui`
-- Version: v1.0.0-beta (versionCode 1) — versioning restarts from the beginning
-- APK: `ModernOverlayInfo-v1.0.0-beta-new-ui.apk` (APK name ends with `-new-ui`)
+- Version: v1.1.0-beta (versionCode 2) — UI/UX redesign
+- APK: `ModernOverlayInfo-v1.1.0-beta-new-ui.apk` (APK name ends with `-new-ui`)
 - Device: REDMAGIC 10 Air (NX779J), Android 16 / RedMagicOS 11, rooted, Shizuku supported
 - Pure Java, min SDK 26, target 35
 

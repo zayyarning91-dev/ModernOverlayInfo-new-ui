@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 1 (versioning restarts for this separate new app). */
-    static final String CURRENT_VERSION = "1.0.0-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 2. */
+    static final String CURRENT_VERSION = "1.1.0-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,14 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "UI/UX redesign: tabs are now Home / Overlay / Modes / Settings (the old Labels tab is renamed Overlay; your saved tab position carries over)",
+            "Overlay tab: clean label rows with search and On / All / Needs root-Shizuku filters, tap a row for the label sheet (group, colour, animation, visibility, refresh in one place), and Position & style for per-mode position, size, font, outline and shadow with a pinned live preview",
+            "Home: battery hero with Now / Today / Health / Sessions sections and a Finish setup card that only shows while a required permission is missing; the location row stays on Home",
+            "Modes: mode cards showing which mode is active and why, with delete confirm + Undo",
+            "Settings: grouped sections (Access & permissions, Quick Settings tiles, Behaviour, Alerts, Battery & data, About); the dead QS-tile switch row is removed, and per-mode Broadcast show/hide now exports/imports with your settings (bc_mode)",
+            "Sub-pages: the duplicate Add Broadcast QS tile row is removed from Broadcast Feed (it lives in Settings > Quick Settings tiles), and Back from Broadcast/Lyrics returns to where you opened it from (Home, Overlay or Settings)",
+            "v1.1.0-beta, versionCode 2; APK name ends with -new-ui. Same engine, same 41 labels, same settings keys -- this is a UI redesign, behaviour unchanged"),
+        new Entry("v1.0.0-beta",
             "First ModernOverlayInfo New UI build: a separate new app (package com.modern.overlayinfo.newui) that installs beside the original ModernOverlayInfo, with its own fresh settings and data -- the original app is untouched",
             "Versioning restarts from the beginning for the new app: v1.0.0-beta, versionCode 1; APK name ends with -new-ui",
             "Starting point is the original app's v1.10.25-stable engine and behaviour unchanged; the UI/UX redesign starts from this base (see UIUX_AGENT_PROMPT.md). Settings exported from the original app can still be imported by hand"),

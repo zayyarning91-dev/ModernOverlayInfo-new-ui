@@ -895,7 +895,11 @@ public class MainActivity extends Activity
     public void showSubPage(String name) { showSubPage(name, null); }
     void showSubPage(String name, String returnTab) {
         captureNavScroll();
-        subPageReturnTab = returnTab;
+        // Same-page rebuilds (live refresh, return navigation) keep
+        // the original Back target: Broadcast/Lyrics opened from
+        // Home or the Overlay cards must not fall back to Settings.
+        if (returnTab != null || !name.equals(subPage))
+            subPageReturnTab = returnTab;
         boolean samePage = name.equals(subPage);
         subPage = NavState.sanitizeSubPage(name);
         if (subPage == null) { showTab(tab, false); return; }
@@ -2009,10 +2013,8 @@ public class MainActivity extends Activity
                     Broadcast.modeOn(store, mode),
                     () -> OverlayService.broadcastChanged()));
         }
-        modesCard.addView(accessRow("grid", "Add Broadcast QS tile",
-                Build.VERSION.SDK_INT >= 33 ? "Ask Android to add it"
-                        : "Add from Quick Settings edit",
-                v -> requestAddBroadcastTile()));
+        // The add-tile row lives in Settings > Quick Settings
+        // tiles only (no duplicate row here).
         TextView note = Theme.text(this,
                 "Current conditions are live values, never forecast, "
                 + "combined into one item. Holidays show only on "
@@ -2406,7 +2408,7 @@ public class MainActivity extends Activity
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(name);
         TextView status = Theme.text(this,
-                Lyrics.statusText(store, prov), 11, Theme.FAINT, false);
+                Lyrics.statusText(store, prov), 12, Theme.FAINT, false);
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         texts.addView(status);
@@ -2414,16 +2416,16 @@ public class MainActivity extends Activity
         TextView keyBtn = Theme.text(this,
                 !(prov.needsKey || prov.optionalKey) ? Lyrics.tierName(prov.tier)
                 : Lyrics.apiKey(store, pid).isEmpty() ? "Key" : "Key ✓",
-                11, Theme.ACCENT, true);
+                12, Theme.ACCENT, true);
         keyBtn.setSingleLine(true);
         keyBtn.setGravity(Gravity.CENTER);
         keyBtn.setBackground(Theme.panel(this, Theme.PANEL2, 999, 0));
         if (prov.needsKey || prov.optionalKey) keyBtn.setOnClickListener(v -> lyricsKeyDialog(prov));
         LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
-                Theme.dp(this, 50), Theme.dp(this, 30));
+                Theme.dp(this, 50), Theme.dp(this, 48));
         klp.setMargins(0, Theme.dp(this, 3), Theme.dp(this, 3), Theme.dp(this, 3));
         row.addView(keyBtn, klp);
-        TextView testBtn = Theme.text(this, "Test", 11, Theme.ACCENT, true);
+        TextView testBtn = Theme.text(this, "Test", 12, Theme.ACCENT, true);
         testBtn.setSingleLine(true);
         testBtn.setGravity(Gravity.CENTER);
         testBtn.setBackground(Theme.panel(this, Theme.PANEL2, 999, 0));
@@ -2436,7 +2438,7 @@ public class MainActivity extends Activity
                     });
         });
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                Theme.dp(this, 42), Theme.dp(this, 30));
+                Theme.dp(this, 48), Theme.dp(this, 48));
         tlp.setMargins(0, Theme.dp(this, 3), Theme.dp(this, 5), Theme.dp(this, 3));
         row.addView(testBtn, tlp);
         Theme.ToggleView sw = Theme.toggle(this,
@@ -2695,7 +2697,7 @@ public class MainActivity extends Activity
         Theme.margins(flashHead, this, 0, 16, 0, 8);
         flashHead.addView(Theme.text(this, "Overlay flashing", 15,
                 Theme.TEXT, false), Theme.lpW(this, 1));
-        TextView winPill = Theme.text(this, "window 60s", 11.5f, Theme.SUB, false);
+        TextView winPill = Theme.text(this, "window 60s", 12, Theme.SUB, false);
         winPill.setBackground(Theme.panel(this, Theme.PANEL2, 999, 0));
         winPill.setPadding(Theme.dp(this, 10), Theme.dp(this, 4),
                 Theme.dp(this, 10), Theme.dp(this, 4));
@@ -2733,7 +2735,7 @@ public class MainActivity extends Activity
                 String.valueOf(DebugLog.fetchCount()), 22, Theme.TEXT, true);
         debugFetchCountView.setGravity(Gravity.END);
         fCount.addView(debugFetchCountView);
-        TextView countLab = Theme.text(this, "count", 11, Theme.FAINT, false);
+        TextView countLab = Theme.text(this, "count", 12, Theme.FAINT, false);
         countLab.setGravity(Gravity.END);
         fCount.addView(countLab);
         fetchRow.addView(fCount);
@@ -2744,7 +2746,7 @@ public class MainActivity extends Activity
         Theme.margins(cpuHead, this, 0, 16, 0, 8);
         body.addView(cpuHead);
         debugCpuView = Theme.text(this, DebugLog.cpuProfile(),
-                10.5f, Theme.SUB, false);
+                12, Theme.SUB, false);
         debugCpuView.setTypeface(android.graphics.Typeface.MONOSPACE);
         debugCpuView.setTextIsSelectable(true);
         debugCpuView.setFocusable(false); // v1.10.14 scroll jump
@@ -2783,7 +2785,7 @@ public class MainActivity extends Activity
         debugScrollView.setBackground(Theme.panel(this, Theme.PANEL3, 14, 0));
         debugScrollView.setPadding(Theme.dp(this, 10), Theme.dp(this, 8),
                 Theme.dp(this, 10), Theme.dp(this, 8));
-        debugLogView = Theme.text(this, "", 10.5f, Theme.SUB, false);
+        debugLogView = Theme.text(this, "", 12, Theme.SUB, false);
         debugLogView.setTypeface(android.graphics.Typeface.MONOSPACE);
         debugLogView.setTextIsSelectable(true);
         debugLogView.setFocusable(false); // v1.10.14 scroll jump
@@ -2957,9 +2959,13 @@ public class MainActivity extends Activity
         LinearLayout head = Theme.row(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView back = Theme.text(this, "\u2190", 22, Theme.TEXT, false);
+        back.setGravity(Gravity.CENTER);
+        back.setMinWidth(Theme.dp(this, 48));
+        back.setMinHeight(Theme.dp(this, 48));
         back.setPadding(0, Theme.dp(this, 4), Theme.dp(this, 12),
                 Theme.dp(this, 4));
-        back.setOnClickListener(v -> showTab(NavState.parentTab(subPage), false));
+        back.setOnClickListener(v -> showTab(subPageReturnTab != null
+                ? subPageReturnTab : NavState.parentTab(subPage), false));
         UiFactory.clickable(back, "Back");
         back.setForeground(UiFactory.rippleFg(this, 999));
         head.addView(back);
@@ -3038,7 +3044,7 @@ public class MainActivity extends Activity
             TextView note = Theme.text(this,
                     "Phone does not expose the adapter PDO list. "
                     + "Read passively only \u2014 no simulation or probing.",
-                    11.5f, Theme.FAINT, false);
+                    12, Theme.FAINT, false);
             Theme.margins(note, this, 0, 4, 0, 2);
             protos.addView(note);
         } else {
@@ -3109,7 +3115,7 @@ public class MainActivity extends Activity
             head.addView(Theme.text(this, e.version, 15.5f, Theme.TEXT, true),
                     Theme.lpW(this, 1));
             if (first) {
-                TextView badge = Theme.text(this, "Latest", 11,
+                TextView badge = Theme.text(this, "Latest", 12,
                         Theme.DARK, true);
                 badge.setBackground(Theme.panel(this, Theme.ACCENT, 999, 0));
                 badge.setPadding(Theme.dp(this, 9), Theme.dp(this, 3),

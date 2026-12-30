@@ -604,13 +604,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.0.0-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.0-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog one entry so far",Changelog.entries().size()==1);
+        ok("changelog two entries so far",Changelog.entries().size()==2);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.0.0-beta") && Changelog.entries().size()>=1);
+            .equals("v1.1.0-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -830,11 +830,12 @@ public class DebugTests {
         ok("fractional discharge 60s accumulates",frac>4.0&&frac<4.4);
         eq("fmtMah fractional",HomeScreen.fmtMah(frac),"4.2");
         eq("fmtMah integer large",HomeScreen.fmtMah(1284.4),"1,284");
-        ok("changelog new app latest",Changelog.hasVersion("1.0.0-beta")
+        ok("changelog new app latest",Changelog.hasVersion("1.1.0-beta")
+            &&Changelog.hasVersion("1.0.0-beta")
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.0.0-beta"));
+            &&Changelog.latestVersion().equals("v1.1.0-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2746,7 +2747,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 1",build6.contains("VERSION_CODE=1"));
+            ok("version code 2",build6.contains("VERSION_CODE=2"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2836,11 +2837,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.0.0-beta")
-                    &&build192.contains("VERSION_CODE=1")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.0-beta")
+                    &&build192.contains("VERSION_CODE=2")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.0.0-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.0-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -3597,7 +3598,7 @@ public class DebugTests {
                     &&main.contains("Banner height")
                     &&main.contains("Animation speed")
                     &&!main.contains("broadcastChoice(\"")
-                    &&main.split("Add Broadcast QS tile").length==2
+                    &&!main.contains("Add Broadcast QS tile")
                     &&setBc.contains("R.string.settings_add_broadcast_tile")
                     &&strBc.contains("Add Broadcast QS tile")
                     &&!main.contains("\\\\u00B7"));
