@@ -410,6 +410,13 @@ final class DebugLog {
               .append(" right=").append(m.labels);
             sb.append('\n').append(BackgroundCpu.describe(fg,
                     m.intervalMs, "gaming".equals(m.type)));
+            sb.append("\nlyrics_translation=")
+              .append(store.getBool("lyrics_translation", false))
+              .append(" lyrics_google_translate=")
+              .append(store.getBool("lyrics_google_translate", false))
+              .append(" lyrics_translate_lang=")
+              .append(store.getStr("lyrics_translate_lang", "en"))
+              .append(" lyrics_anim_ms=").append(store.lyricsAnimMs());
             sb.append("\nlyricsMaster=")
               .append(Lyrics.masterOn(store))
               .append(" broadcastMaster=")

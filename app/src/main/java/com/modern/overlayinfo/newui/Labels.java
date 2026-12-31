@@ -69,6 +69,14 @@ final class Labels {
         add("lyrics", "Lyrics", MEDIA, false);
     }
 
+    /** Lyrics is standalone (own page, like Broadcast): kept in
+     *  BY_ID for modes/migration/service, excluded from picker. */
+    static boolean isStandalone(String id) { return "lyrics".equals(id); }
+    static List<Def> pickerLabels() {
+        List<Def> out = new ArrayList<>();
+        for (Def d : ALL) if (!isStandalone(d.id)) out.add(d);
+        return out;
+    }
     static boolean isPrecise(String id) { Def d = BY_ID.get(id); return d != null && d.precise; }
     static String name(String id) { Def d = BY_ID.get(id); return d == null ? id : d.name; }
 

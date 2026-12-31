@@ -805,7 +805,7 @@ public class OverlayService extends Service {
     // window is updated/animated, other windows are never touched
     // (no whole-overlay redraw, flash or move).
     static final class LabelWindow {
-        String id; LinearLayout root; OutlineTextView tv;
+        String id; LinearLayout root; OutlineTextView tv; OutlineTextView tv2;
         boolean left = false; // compat
         int group = Store.Mode.GROUP_RIGHT; // Left/Center/Right
         WindowManager.LayoutParams params;
@@ -1751,7 +1751,8 @@ public class OverlayService extends Service {
         w.id = id; w.lastText = text; w.group = group;
         w.left = group == Store.Mode.GROUP_LEFT;
         w.root = new LinearLayout(this);
-        w.root.setOrientation(LinearLayout.HORIZONTAL);
+        w.root.setOrientation("lyrics".equals(id)
+                ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         // Right-aligned inside its fixed slot: narrower values keep the
         // same right edge and never move neighbouring labels.
         w.root.setGravity(Gravity.CENTER_VERTICAL
@@ -1765,7 +1766,15 @@ public class OverlayService extends Service {
         w.root.setClipChildren(true);
         w.root.setClipToPadding(false);
         w.tv = new OutlineTextView(this, true);
-        w.tv.setSingleLine(!"lyrics".equals(id));
+        if ("lyrics".equals(id)) {
+            w.tv.setSingleLine(false); w.tv.setMaxLines(1);
+            w.tv.setHorizontallyScrolling(false);
+            w.tv2 = new OutlineTextView(this, true);
+            w.tv2.setSingleLine(false); w.tv2.setMaxLines(1);
+            w.tv2.setHorizontallyScrolling(false);
+            w.tv2.setGravity(Gravity.CENTER);
+            w.tv2.setVisibility(View.GONE);
+        } else w.tv.setSingleLine(true);
         w.tv.setText("lyrics".equals(id)
                 ? Lyrics.currentRich(this, store) : text);
         w.tv.setCameraDistance(6000f * getResources().getDisplayMetrics().density);
@@ -1773,6 +1782,9 @@ public class OverlayService extends Service {
                 "lyrics".equals(id) ? lyricsFixedWidthPx()
                         : ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (w.tv2 != null) w.root.addView(w.tv2,
+                new LinearLayout.LayoutParams(lyricsFixedWidthPx(),
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
         if ("lyrics".equals(id)) w.root.setClipChildren(false);
         styleWindow(w, m);
         w.params = windowParams(m);
@@ -1798,7 +1810,7 @@ public class OverlayService extends Service {
                 getResources().getDisplayMetrics());
         int lines = store.getBool("lyrics_translation", false)
                 && store.getBool("lyrics_trans_second_line", true)
-                && !store.getBool("lyrics_marquee", false) ? 2 : 1;
+                ? 2 : 1; // chunking: marquee never hides translation
         int pad = Math.round(4 * getResources()
                 .getDisplayMetrics().density);
         return Math.round(px * 1.35f * lines) + pad;
@@ -1811,6 +1823,18 @@ public class OverlayService extends Service {
     private void applyLyricAnim(LabelWindow w, Lyrics.AnimState st) {
         AnimFx.applyLyric(w.tv, st.type, st.progress, st.syllable,
                 getResources().getDisplayMetrics().density);
+    }
+    /** Row2 translation: visible only with real translation text. */
+    private void applyLyricRows(LabelWindow w, Lyrics.Frame f) {
+        if (w.tv2 == null) return;
+        if (!android.text.TextUtils.equals(f.trans, w.tv2.getText()))
+            w.tv2.setText(f.trans);
+        boolean show = LyricChunking.translationRowVisible(
+                store.getBool("lyrics_translation", false)
+                && store.getBool("lyrics_trans_second_line", true), f.trans);
+        w.tv2.setVisibility(show ? View.VISIBLE : View.GONE);
+        w.tv.setTextColor(store.lyricsMainColor());
+        w.tv2.setTextColor(store.lyricsTransColor());
     }
     private void styleWindow(LabelWindow w, Store.Mode m) {
         // Opacity lives ONLY in window alpha; view alphas stay 1 so
@@ -1831,7 +1855,7 @@ public class OverlayService extends Service {
             else if ("Normal".equals(weight))
                 w.tv.setTypeface(w.tv.getTypeface(), Typeface.NORMAL);
             w.tv.setSingleLine(false);
-            w.tv.setMaxLines(2);
+            w.tv.setMaxLines(1);
             w.tv.setGravity(Gravity.CENTER);
         }
         w.tv.setFx(m.outlineOn, m.outlineStrength, m.shadowOn, m.shadowStrength);
@@ -1840,23 +1864,40 @@ public class OverlayService extends Service {
                 | (w.group == Store.Mode.GROUP_LEFT ? Gravity.START
                    : w.group == Store.Mode.GROUP_CENTER
                      ? Gravity.CENTER_HORIZONTAL : Gravity.END));
-        // Lyrics long line: cap width, ellipsize or marquee per setting.
+        // Lyrics: two dedicated single-line rows (main + translation),
+        // timed chunks instead of wrap/marquee hiding translation.
         if ("lyrics".equals(w.id)) {
             int fixedW = lyricsFixedWidthPx();
             w.tv.setMaxWidth(fixedW);
             w.tv.setMinWidth(fixedW);
             w.tv.setWidth(fixedW);
+            w.tv.setSingleLine(false); w.tv.setMaxLines(1);
+            w.tv.setHorizontallyScrolling(false);
+            w.tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            w.tv.setSelected(false);
+            w.tv.setTextColor(store.lyricsMainColor());
             w.tv.setLayoutParams(new LinearLayout.LayoutParams(fixedW,
-                    lyricsFixedHeightPx(m)));
-            if (store.getBool("lyrics_marquee", false)) {
-                w.tv.setSingleLine(true); w.tv.setMaxLines(1);
-                w.tv.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE);
-                w.tv.setMarqueeRepeatLimit(-1);
-                w.tv.setSelected(true);
-            } else {
-                w.tv.setSingleLine(false); w.tv.setMaxLines(2);
-                w.tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                w.tv.setSelected(false);
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (w.tv2 != null) {
+                float scale = Math.max(40, Math.min(150,
+                        store.getInt("lyrics_trans_size_pct", 80))) / 100f;
+                w.tv2.setTextSize(sizeSp * scale);
+                w.tv2.setLetterSpacing(m.letterSpacing);
+                w.tv2.setTypeface(w.tv.getTypeface());
+                w.tv2.setFx(m.outlineOn, m.outlineStrength,
+                        m.shadowOn, m.shadowStrength);
+                w.tv2.setTextColor(store.lyricsTransColor());
+                w.tv2.setMaxWidth(fixedW); w.tv2.setMinWidth(fixedW);
+                w.tv2.setWidth(fixedW);
+                w.tv2.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                w.tv2.setLayoutParams(new LinearLayout.LayoutParams(fixedW,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+                boolean showTrans = LyricChunking.translationRowVisible(
+                        store.getBool("lyrics_translation", false)
+                        && store.getBool("lyrics_trans_second_line", true),
+                        w.tv2.getText() == null ? ""
+                                : w.tv2.getText().toString());
+                w.tv2.setVisibility(showTrans ? View.VISIBLE : View.GONE);
             }
         } else {
             w.tv.setMaxWidth(Integer.MAX_VALUE);
@@ -2705,6 +2746,7 @@ public class OverlayService extends Service {
                             || !android.text.TextUtils.equals(
                                     f.plain, w.tv.getText()))
                         w.tv.setText(f.rich);
+                    applyLyricRows(w, f);
                     applyLyricAnim(w, f.anim); // fixed slot: repaint only
                     lastLyricsRichKey = f.richKey;
                 } else {
@@ -2733,7 +2775,8 @@ public class OverlayService extends Service {
                 // once its 10s stable period completes.
                 updateSlot(w, System.currentTimeMillis());
             }
-            int col = LabelColors.resolve(this, store, id);
+            int col = "lyrics".equals(id) ? store.lyricsMainColor()
+                    : LabelColors.resolve(this, store, id);
             if (w.tv.getCurrentTextColor() != col) w.tv.setTextColor(col);
             if (w.slotW == 0) resetSlotExact(w);
         }
@@ -2921,6 +2964,7 @@ public class OverlayService extends Service {
                     if (!text.isEmpty() && !text.equals(w.lastText)) {
                         w.lastText = text;
                         if (!f.richUnchanged) w.tv.setText(f.rich);
+                        applyLyricRows(w, f);
                         applyLyricAnim(w, f.anim);
                         lastLyricsRichKey = f.richKey;
                         updateLyricNotification(false, f.notif);
@@ -2932,6 +2976,7 @@ public class OverlayService extends Service {
                         if (!f.richKey.equals(lastLyricsRichKey)) {
                             lastLyricsRichKey = f.richKey;
                             if (!f.richUnchanged) w.tv.setText(f.rich);
+                            applyLyricRows(w, f);
                             applyLyricAnim(w, f.anim);
                         }
                     }

@@ -173,6 +173,9 @@ final class SettingsSchema {
         t.add(integer("lyrics_text_size_pct", 40, 200));
         t.add(integer("lyrics_trans_size_pct", 40, 150));
         t.add(integer("lyrics_cache_ttl_days", 0, 3650));
+        t.add(integer("lyrics_anim_ms", 200, 5000));
+        t.add(integer("lyrics_main_color", Integer.MIN_VALUE, Integer.MAX_VALUE));
+        t.add(integer("lyrics_trans_color", Integer.MIN_VALUE, Integer.MAX_VALUE));
         // Legacy global style (pre-v4 exports): import-only, Store
         // migrates them into every mode detached before commit.
         t.add(integerImportOnly("style_x", 0, 100000));

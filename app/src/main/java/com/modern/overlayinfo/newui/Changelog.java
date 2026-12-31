@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 14. */
-    static final String CURRENT_VERSION = "1.1.12-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 15. */
+    static final String CURRENT_VERSION = "1.1.13-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,11 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Long lyric lines now split into timed word-boundary chunks across the line duration instead of wrapping/truncating, with the translation always on its own second row (even with marquee on) and chunked the same way",
+            "Lyric animation is much slower: its own 200-5000ms duration setting on the Lyrics page (old speed migrated), independent of normal label animation speed",
+            "Lyrics is standalone like Broadcast: removed from the general Labels list, with master, per-mode show/hide, animation duration and separate main/translation colours on the Lyrics page; existing centre-lyrics modes keep working",
+            "v1.1.13-beta, versionCode 15; APK name ends with -new-ui"),
+        new Entry("v1.1.12-beta",
             "Broadcast banner now stops as soon as lyrics starts, before the first lyric line: when Prioritize lyric is on, an active song/fetch/lyric loop hides the banner immediately (no rotate, no fetch) and the banner resumes when playback stops; lyrics master on alone with no song does not hide it",
             "v1.1.12-beta, versionCode 14; APK name ends with -new-ui"),
         new Entry("v1.1.11-beta",

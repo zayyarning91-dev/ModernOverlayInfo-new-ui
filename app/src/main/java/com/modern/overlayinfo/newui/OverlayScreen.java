@@ -677,7 +677,7 @@ final class OverlayScreen implements LabelSheet.Host {
         search.addView(searchIcon, new LinearLayout.LayoutParams(
                 Theme.dp(ctx, 20), Theme.dp(ctx, 20)));
         EditText input = new EditText(ctx);
-        input.setHint(str(R.string.overlay_search_hint, Labels.ALL.size()));
+        input.setHint(str(R.string.overlay_search_hint, Labels.pickerLabels().size()));
         input.setHintTextColor(Theme.FAINT);
         input.setTextColor(Theme.TEXT);
         input.setTextSize(14.5f);
@@ -687,7 +687,7 @@ final class OverlayScreen implements LabelSheet.Host {
         input.setSelection(state.search.length());
         Theme.margins(input, ctx, 10, 0, 0, 0);
         search.addView(input, Theme.lpW(ctx, 1));
-        search.addView(Theme.text(ctx, String.valueOf(Labels.ALL.size()),
+        search.addView(Theme.text(ctx, String.valueOf(Labels.pickerLabels().size()),
                 13, Theme.FAINT, false));
         Theme.margins(search, ctx, 0, 0, 0, 12);
         page.addView(search);
@@ -882,7 +882,7 @@ final class OverlayScreen implements LabelSheet.Host {
         Store.Mode m = editMode();
         List<String> ids = m.groupList(group);
         List<String> shown = new ArrayList<>();
-        for (String id : ids) if (matches(id, q)) shown.add(id);
+        for (String id : ids) if (!Labels.isStandalone(id) && matches(id, q)) shown.add(id);
         LinearLayout head = Theme.row(ctx);
         head.addView(Theme.text(ctx, groupName(group), 16, Theme.TEXT,
                 true), Theme.lpW(ctx, 1));
@@ -915,7 +915,7 @@ final class OverlayScreen implements LabelSheet.Host {
         Store.Mode m = editMode();
         List<String> ids = new ArrayList<>();
         int on = 0;
-        for (Labels.Def d : Labels.ALL) {
+        for (Labels.Def d : Labels.pickerLabels()) {
             if (!category.equals(d.category)) continue;
             if (m.isShown(d.id)) on++;
             if (matches(d.id, q)) ids.add(d.id);
@@ -966,7 +966,7 @@ final class OverlayScreen implements LabelSheet.Host {
         Theme.margins(card, ctx, 0, 0, 0, 18);
         LinearLayout list = Theme.col(ctx);
         int n = 0;
-        for (Labels.Def d : Labels.ALL) {
+        for (Labels.Def d : Labels.pickerLabels()) {
             if (!d.precise || !matches(d.id, q)) continue;
             list.addView(labelRow(d.id, m.groupOf(d.id), b, granted,
                     list, false));

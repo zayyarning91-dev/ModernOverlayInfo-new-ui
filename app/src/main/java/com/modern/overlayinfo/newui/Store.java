@@ -584,6 +584,39 @@ final class Store {
         }
     }
 
+    // ---- standalone Lyrics settings (own page, not a label) ----
+    /** Lyric animation duration 200..5000ms. First read migrates
+     *  the old lyrics label speed into the slower range. */
+    int lyricsAnimMs() {
+        if (prefs.contains("lyrics_anim_ms"))
+            return LyricAnimations.clampDurationMs(
+                    getInt("lyrics_anim_ms", 2600));
+        int migrated = LyricAnimations.durationForSpeed(
+                labelAnimation("lyrics").speed);
+        putInt("lyrics_anim_ms", migrated);
+        return migrated;
+    }
+    void setLyricsAnimMs(int ms) {
+        putInt("lyrics_anim_ms", LyricAnimations.clampDurationMs(ms));
+    }
+    /** Main lyric colour; migrates existing lyrics label colour. */
+    int lyricsMainColor() {
+        if (prefs.contains("lyrics_main_color"))
+            return getInt("lyrics_main_color", 0xFFFFFFFF) | 0xFF000000;
+        int migrated = LabelColors.CUSTOM.equals(labelColorMode("lyrics"))
+                ? labelCustomColor("lyrics") | 0xFF000000 : 0xFFFFFFFF;
+        putInt("lyrics_main_color", migrated);
+        return migrated;
+    }
+    void setLyricsMainColor(int c) { putInt("lyrics_main_color", c | 0xFF000000); }
+    int lyricsTransColor() {
+        if (prefs.contains("lyrics_trans_color"))
+            return getInt("lyrics_trans_color", 0xCCFFFFFF);
+        putInt("lyrics_trans_color", 0xCCFFFFFF);
+        return 0xCCFFFFFF;
+    }
+    void setLyricsTransColor(int c) { putInt("lyrics_trans_color", c); }
+
     // ---- per-label colours: GLOBAL per label id across all modes ----
     // Stored as one JSON pref: {"network":{"mode":"custom","color":-16711681}}
     private JSONObject labelColorsObj() {

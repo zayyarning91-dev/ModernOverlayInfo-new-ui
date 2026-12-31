@@ -604,13 +604,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.12-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.13-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog fourteen entries so far",Changelog.entries().size()==14);
+        ok("changelog fifteen entries so far",Changelog.entries().size()==15);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.12-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.13-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -835,7 +835,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.12-beta"));
+            &&Changelog.latestVersion().equals("v1.1.13-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2747,7 +2747,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 14",build6.contains("VERSION_CODE=14"));
+            ok("version code 15",build6.contains("VERSION_CODE=15"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2837,11 +2837,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.12-beta")
-                    &&build192.contains("VERSION_CODE=14")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.13-beta")
+                    &&build192.contains("VERSION_CODE=15")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.12-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.13-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -5092,6 +5092,91 @@ public class DebugTests {
                     &&svL.contains("broadcastContainer.setClipChildren(true)"));
             } catch (Exception e) {
                 ok("lyric gate source readable "+e,false);
+            }
+        }
+
+        // ---- lyric chunking + standalone refactor ----
+        {
+            eq("chunk short unchanged",
+                LyricChunking.chunkAt("hello world",30,0.5),"hello world");
+            ok("chunk short one",LyricChunking.chunks("hi there",30).size()==1);
+            String lng="I can make all the tables turn and watch the "
+                +"whole world learn to love again tonight";
+            java.util.List<String> ch=LyricChunking.chunks(lng,24);
+            ok("chunk long splits",ch.size()>=3);
+            boolean wordsOk=true; int mx=0,mn=999;
+            for(String c:ch){ mx=Math.max(mx,c.length());
+                mn=Math.min(mn,c.length());
+                for(String w:c.split(" ")) if(!lng.contains(w)) wordsOk=false; }
+            ok("chunk word boundaries",wordsOk);
+            ok("chunk balanced",mn>=6);
+            eq("chunk progress first",LyricChunking.chunkAt(lng,24,0.0),ch.get(0));
+            eq("chunk progress last",LyricChunking.chunkAt(lng,24,0.9),
+                ch.get(ch.size()-1));
+            ok("trans row visible marquee on",
+                LyricChunking.translationRowVisible(true,"translation"));
+            ok("trans row hidden off",
+                !LyricChunking.translationRowVisible(false,"translation"));
+            ok("trans row hidden empty",
+                !LyricChunking.translationRowVisible(true,"  "));
+            ok("lyric anim slowest >=4000",
+                LyricAnimations.durationForSpeed(0)>=4000);
+            eq("lyric anim fastest",LyricAnimations.durationForSpeed(100),200);
+            eq("traffic duration unchanged slow",
+                TrafficAnimation.durationForSpeed(0),1500);
+            eq("traffic duration unchanged fast",
+                TrafficAnimation.durationForSpeed(100),200);
+            ok("lyrics excluded picker",
+                Labels.pickerLabels().stream()
+                    .noneMatch(d->d.id.equals("lyrics"))
+                && Labels.BY_ID.containsKey("lyrics")
+                && Labels.isStandalone("lyrics"));
+            try {
+                String base="app/src/main/java/com/modern/overlayinfo/newui/";
+                String sv=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(base+"OverlayService.java")),"UTF-8");
+                String ly=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(base+"Lyrics.java")),"UTF-8");
+                String st=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(base+"Store.java")),"UTF-8");
+                String ma=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(base+"MainActivity.java")),"UTF-8");
+                String sc=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(base+"SettingsSchema.java")),"UTF-8");
+                String dbg=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(base+"DebugLog.java")),"UTF-8");
+                ok("two lyric rows single line",
+                    sv.contains("OutlineTextView tv2")
+                    && sv.contains("w.tv2.setMaxLines(1)")
+                    && sv.contains("w.tv2.setHorizontallyScrolling(false)")
+                    && sv.contains("translationRowVisible"));
+                ok("lyric colors independent",
+                    st.contains("lyrics_main_color")
+                    && st.contains("lyrics_trans_color")
+                    && sv.contains("store.lyricsMainColor()")
+                    && sv.contains("store.lyricsTransColor()")
+                    && ma.contains("lyricsColorDialog(true)")
+                    && ma.contains("lyricsColorDialog(false)"));
+                ok("lyric anim own setting",
+                    st.contains("lyrics_anim_ms")
+                    && ly.contains("store.lyricsAnimMs()")
+                    && !ly.contains("labelAnimation(\"lyrics\").durationMs()")
+                    && ma.contains("\"lyrics_anim_ms\""));
+                ok("lyrics page per-mode",
+                    ma.contains("SHOW IN MODES")
+                    && ma.contains("mode.centerLabels.add(\"lyrics\")"));
+                ok("lyric settings exportable",
+                    sc.contains("lyrics_anim_ms")
+                    && sc.contains("lyrics_main_color")
+                    && sc.contains("lyrics_trans_color"));
+                ok("lyric debug active fields",
+                    dbg.contains("lyrics_translation=")
+                    && dbg.contains("lyrics_google_translate=")
+                    && dbg.contains("lyrics_translate_lang="));
+                ok("google translate debuglog",
+                    ly.contains("DebugLog.log(\"LYRICS\", \"google translate failed"));
+            } catch (Exception e) {
+                ok("lyric refactor source readable "+e,false);
             }
         }
         System.out.println("RESULT pass="+pass+" fail="+fail);

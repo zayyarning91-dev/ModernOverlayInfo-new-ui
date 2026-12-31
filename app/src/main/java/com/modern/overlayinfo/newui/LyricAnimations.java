@@ -78,6 +78,18 @@ final class LyricAnimations {
     static String textDefault(boolean typewriterOn) {
         return typewriterOn ? TYPEWRITER : NONE;
     }
+    // Own slow duration range, independent of TrafficAnimation
+    // (whose 1500ms cap was far too fast for lyrics).
+    static final int MIN_DURATION_MS = 200;
+    static final int MAX_DURATION_MS = 5000;
+    static int clampDurationMs(int ms) {
+        return Math.max(MIN_DURATION_MS, Math.min(MAX_DURATION_MS, ms));
+    }
+    /** speed 0 (slowest) -> 5000ms, 100 (fastest) -> 200ms. */
+    static int durationForSpeed(int speed) {
+        int sp = Math.max(0, Math.min(100, speed));
+        return MAX_DURATION_MS - 48 * sp;
+    }
     static boolean animated(String type, boolean syllable) {
         return !NONE.equals(normalize(type, syllable));
     }

@@ -1377,7 +1377,28 @@ final class Lyrics {
                 // translation exists (never a duplicate).
                 if (!tr.isEmpty() && sameLineText(tr, main)) tr = "";
             }
-            return new String[]{main.trim(), tr};
+            // Timed chunks: long lines advance word-boundary chunks
+            // across the line duration; translation chunked on its
+            // own row, never pushed out / hidden by marquee.
+            int idx0 = lineIndexAt(p.lines, s.positionMs,
+                    effectiveOffset(store, p.tier));
+            long next0 = idx0 + 1 < p.lines.size()
+                    ? p.lines.get(idx0 + 1).atMs
+                    : (l.endMs > l.atMs ? l.endMs : l.atMs + 3000);
+            long pos0 = s.positionMs + effectiveOffset(store, p.tier);
+            double prog = next0 > l.atMs
+                    ? (double) (pos0 - l.atMs) / (next0 - l.atMs) : 0;
+            int widthDp = Math.max(60, Math.min(600,
+                    store.getInt("lyrics_max_width_dp", 220)));
+            int mainChars = LyricChunking.maxCharsForSlot(widthDp,
+                    store.getInt("lyrics_text_size_pct", 100));
+            int transPct = store.getInt("lyrics_text_size_pct", 100)
+                    * Math.max(40, Math.min(150,
+                            store.getInt("lyrics_trans_size_pct", 80))) / 100;
+            int transChars = LyricChunking.maxCharsForSlot(widthDp, transPct);
+            return new String[]{
+                    LyricChunking.chunkAt(main.trim(), mainChars, prog),
+                    LyricChunking.chunkAt(tr, transChars, prog)};
         }
         if (!p.plain.trim().isEmpty()
                 && !store.getBool("lyrics_synced_only", false)
@@ -1432,7 +1453,7 @@ final class Lyrics {
                     ? (float) karaokeFraction(l.parts.get(cur), pos) : 0f;
         } else {
             st.type = textAnim(store);
-            int dur = store.labelAnimation("lyrics").durationMs();
+            int dur = store.lyricsAnimMs();
             st.progress = LyricAnimations.entranceProgress(
                     l.atMs, pos, dur);
         }
@@ -1635,26 +1656,19 @@ final class Lyrics {
         long next = idx + 1 < p.lines.size()
                 ? p.lines.get(idx + 1).atMs
                 : (l.endMs > l.atMs ? l.endMs : l.atMs + 3000);
-        int dur = store.labelAnimation("lyrics").durationMs();
+        int dur = store.lyricsAnimMs();
         SpannableStringBuilder sb = new SpannableStringBuilder();
-        if (!l.parts.isEmpty() && !romanShown) {
+        boolean chunked = main != null && !main.trim().equals(l.text.trim())
+                && !romanShown;
+        if (!l.parts.isEmpty() && !romanShown && !chunked) {
             sb.append(richFor(syllableAnim(store), true, main,
                     l.parts, pos, l.atMs, next, dur));
         } else {
             sb.append(richFor(textAnim(store), false, main, null,
                     pos, l.atMs, next, dur));
         }
-        if (d != null && !d[1].isEmpty()
-                && store.getBool("lyrics_trans_second_line", true)) {
-            int start = sb.length();
-            sb.append("\n").append(d[1]);
-            float scale = Math.max(40, Math.min(150,
-                    store.getInt("lyrics_trans_size_pct", 80))) / 100f;
-            sb.setSpan(new RelativeSizeSpan(scale), start, sb.length(),
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sb.setSpan(new ForegroundColorSpan(0xCCFFFFFF), start,
-                    sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
+        // Translation renders on its own row (OverlayService tv2)
+        // in lyrics_trans_color; never appended/wrapped here.
         return sb;
     }
     /** Identity of the current animation frame, so the fast loop
@@ -1698,7 +1712,7 @@ final class Lyrics {
             return l.atMs + ":t:typewriter:" + typewriterChars(
                     l.text, l.atMs, next, pos);
         }
-        int dur = store.labelAnimation("lyrics").durationMs();
+        int dur = store.lyricsAnimMs();
         return l.atMs + ":t:" + type + ":"
                 + LyricAnimations.progressBucket(
                         LyricAnimations.entranceProgress(
@@ -1710,7 +1724,8 @@ final class Lyrics {
      *  snapshot and the same displayLines() computation, instead
      *  of 4-6 session rescans per frame. */
     static final class Frame {
-        Song song; String plain = ""; CharSequence rich = "";
+        Song song; String plain = ""; String main = ""; String trans = "";
+        CharSequence rich = "";
         String richKey = ""; AnimState anim = new AnimState();
         NotifInfo notif;
         /** rich is the identical object as last frame: caller
@@ -1734,13 +1749,19 @@ final class Lyrics {
         if (f.song == null) { activeSongCached = false; return f; }
         String[] d = displayLines(ctx, store, f.song);
         f.plain = plainFromDisplay(d, store);
+        boolean second = store.getBool("lyrics_trans_second_line", true);
+        f.main = d == null ? "" : (!second && !d[1].isEmpty() ? d[1] : d[0]);
+        f.trans = d == null || !second ? "" : d[1];
         f.richKey = richKey(store, f.song);
         String richCacheKey = f.song.key() + "|" + f.plain + "|"
                 + f.richKey + "|" + syllableAnim(store) + "|"
                 + textAnim(store) + "|"
                 + store.getBool("lyrics_trans_second_line", true)
                 + "|" + store.getInt("lyrics_trans_size_pct", 80)
-                + "|" + store.getBool("lyrics_romanization", false);
+                + "|" + store.getBool("lyrics_romanization", false)
+                + "|" + store.lyricsMainColor()
+                + "|" + store.lyricsTransColor()
+                + "|" + store.lyricsAnimMs();
         synchronized (Lyrics.class) {
             if (richCacheKey.equals(lastRichCacheKey)) {
                 f.rich = lastRichCache; f.richUnchanged = true;
@@ -2908,6 +2929,9 @@ final class Lyrics {
         } catch (CancelledException cancelled) {
             throw cancelled;
         } catch (Throwable t) {
+            DebugLog.log("LYRICS", "google translate failed · "
+                    + describeFailure(t)
+                    + " · keeping untranslated lyric");
             recordAttempt("google translate failed · "
                     + describeFailure(t)
                     + " · keeping untranslated lyric");

@@ -2178,6 +2178,15 @@ public class MainActivity extends Activity
                 LyricAnimations.label(Lyrics.textAnim(store), false)
                 + " · tap to choose + preview",
                 v -> lyricsAnimDialog(false)));
+        store.lyricsAnimMs(); // migrate old speed -> slow range
+        lyr.addView(lyricsStepperRow("Lyric animation duration",
+                "lyrics_anim_ms", 2600, 200, 5000, 200, " ms"));
+        lyr.addView(accessRow("tag", "Main lyric colour",
+                LabelColors.formatHex(store.lyricsMainColor()),
+                v -> lyricsColorDialog(true)));
+        lyr.addView(accessRow("tag", "Translation colour",
+                LabelColors.formatHex(store.lyricsTransColor()),
+                v -> lyricsColorDialog(false)));
         lyr.addView(switchRow("refresh", "Quick line changes",
                 "Next line snaps in slightly early",
                 "lyrics_quick_line", false,
@@ -2250,6 +2259,30 @@ public class MainActivity extends Activity
                 () -> OverlayService.refreshNow()));
         disp.addView(lyricsStepperRow("Max line width",
                 "lyrics_max_width_dp", 220, 60, 600, 10, " dp"));
+        page.addView(sectionHead("SHOW IN MODES"));
+        LinearLayout lyrModes = card(page);
+        store.loadModes();
+        for (Store.Mode m : store.modes) {
+            final Store.Mode mode = m;
+            LinearLayout r = Theme.row(this);
+            r.setPadding(0, Theme.dp(this, 5), 0, Theme.dp(this, 5));
+            r.addView(iconBadge("grid"));
+            TextView lt = Theme.text(this, mode.name + " mode",
+                    13.5f, Theme.TEXT, false);
+            Theme.margins(lt, this, 10, 0, 8, 0);
+            r.addView(lt, Theme.lpW(this, 1));
+            Theme.ToggleView sw = Theme.toggle(this,
+                    mode.isShown("lyrics"));
+            sw.setContentDescription(mode.name + " mode lyrics");
+            sw.setOnCheckedChangeListener((v, on) -> {
+                mode.removeLabel("lyrics");
+                if (on) mode.centerLabels.add("lyrics");
+                store.saveModes();
+                OverlayService.refreshNow();
+            });
+            r.addView(sw);
+            lyrModes.addView(r);
+        }
         page.addView(sectionHead("CACHE"));
         LinearLayout cacheCard = card(page);
         cacheCard.addView(accessRow("clock", "Auto-delete cached lyrics",
@@ -2640,6 +2673,21 @@ public class MainActivity extends Activity
      *  synced with the Lyrics QS tile; built by SettingsScreen). */
     View lyricsMasterRow() {
         return settingsScreenOrCreate().lyricsMasterRow();
+    }
+    void lyricsColorDialog(boolean main) {
+        String[] names = new String[LabelColors.PALETTE.length];
+        for (int i = 0; i < names.length; i++)
+            names[i] = LabelColors.formatHex(LabelColors.PALETTE[i]);
+        new AlertDialog.Builder(this)
+                .setTitle(main ? "Main lyric colour"
+                        : "Translation colour")
+                .setItems(names, (d, w) -> {
+                    int c = LabelColors.PALETTE[w];
+                    if (main) store.setLyricsMainColor(c);
+                    else store.setLyricsTransColor(c);
+                    OverlayService.refreshNow();
+                    showSubPage("lyrics");
+                }).show();
     }
     View lyricsStepperRow(String label, String key, int def, int min,
                           int max, int step, String unit) {
