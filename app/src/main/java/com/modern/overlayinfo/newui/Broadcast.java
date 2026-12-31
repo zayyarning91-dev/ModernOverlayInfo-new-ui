@@ -514,12 +514,21 @@ final class Broadcast {
     static boolean prioritizeLyric(Store s) {
         return s.getBool("bc_prioritize_lyric", true);
     }
-    static boolean shouldShow(Store s, Store.Mode m, boolean lyricVisible) {
-        // Prioritize lyric ON + lyric showing = banner service
-        // fully off (no fetch, no rotate; updateBroadcast never
-        // reaches refreshDue). OFF = banner may share centre.
-        return masterOn(s) && m != null && modeOn(s, m)
-                && !(lyricVisible && prioritizeLyric(s));
+    /** Pure banner gate. lyricActive is OverlayService's
+     *  lyricActive(): true from playback/fetch start, BEFORE
+     *  the first lyric line -- never masterOn alone. */
+    static boolean shouldShowState(boolean master, boolean modeOn,
+            boolean lyricActive, boolean prioritizeLyric) {
+        return master && modeOn
+                && !(lyricActive && prioritizeLyric);
+    }
+    static boolean shouldShow(Store s, Store.Mode m, boolean lyricActive) {
+        // Prioritize lyric ON + lyric active (playing/fetching/
+        // showing) = banner service fully off (no fetch, no
+        // rotate; updateBroadcast never reaches refreshDue).
+        // OFF = banner may share centre.
+        return m != null && shouldShowState(masterOn(s),
+                modeOn(s, m), lyricActive, prioritizeLyric(s));
     }
     static final int[] NEWS_PER_KEYWORD = {1, 2, 3, 5, 8, 10};
     static int newsPerKeyword(Store s) {

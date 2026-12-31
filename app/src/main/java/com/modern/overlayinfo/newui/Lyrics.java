@@ -184,6 +184,7 @@ final class Lyrics {
     static void applyMasterState(Context ctx, Store store) {
         boolean on = masterOn(store);
         if (!on) {
+            activeSongCached = false;
             synchronized (Lyrics.class) {
                 currentKey = ""; currentParsed = null;
                 currentProvider = ""; currentTier = -1; fetchingKey = "";
@@ -1189,8 +1190,31 @@ final class Lyrics {
         return "";
     }
 
-    private static String currentKey = "", currentProvider = "",
-            fetchingKey = "";
+    private static String currentKey = "", currentProvider = "";
+    // Volatile: read lock-free by OverlayService.lyricActive()
+    // (banner gate) from the main thread while fetchAsync sets
+    // it under Lyrics.class on the tick thread.
+    private static volatile String fetchingKey = "";
+    /** Cached "a song is playing (or paused-shown) right now",
+     *  refreshed by displayLines()/frame() from the Song
+     *  snapshot they already took -- the banner gate reads this
+     *  instead of doing media-session IPC on every tick. True
+     *  from the moment playback is seen, BEFORE the first lyric
+     *  line arrives (fetch in flight / intro / line gap), so
+     *  Prioritize-lyric can stop the banner immediately. Master
+     *  ON alone never sets it: no song = false. */
+    private static volatile boolean activeSongCached = false;
+    /** Pure: is playback/fetch active for the banner gate? */
+    static boolean activeSongState(boolean hasSong, boolean playing,
+            boolean showPaused, boolean fetchInFlight) {
+        return fetchInFlight
+                || (hasSong && (playing || showPaused));
+    }
+    /** Cached active-playback / in-flight-fetch state. No IPC,
+     *  no network: two volatile reads. */
+    static boolean activePlaybackOrFetch() {
+        return activeSongCached || !fetchingKey.isEmpty();
+    }
     private static int currentTier = -1;
     private static Parsed currentParsed;
     static Runnable onUpdate;
@@ -1287,10 +1311,16 @@ final class Lyrics {
     /** Display lines from ONE Song snapshot (Phase 4 frame). */
     private static String[] displayLines(Context ctx, Store store,
                                          Song s) {
-        if (!masterOn(store)) return null;
-        if (s == null) return null;
-        if (!s.playing && !store.getBool("lyrics_show_paused", false))
-            return null;
+        if (!masterOn(store)) { activeSongCached = false; return null; }
+        if (s == null) { activeSongCached = false; return null; }
+        boolean showPaused =
+                store.getBool("lyrics_show_paused", false);
+        // Banner gate state, set BEFORE fetch/first line: a
+        // playing song counts as lyric-active from this tick,
+        // even while the fetch is in flight or no line is due.
+        activeSongCached = activeSongState(true, s.playing,
+                showPaused, false);
+        if (!s.playing && !showPaused) return null;
         String key = s.key() + "|" + fingerprint(store);
         Parsed justCached = null;
         synchronized (Lyrics.class) {
@@ -1699,9 +1729,9 @@ final class Lyrics {
     private static NotifInfo lastNotifCache;
     static Frame frame(Context ctx, Store store) {
         Frame f = new Frame();
-        if (!masterOn(store)) return f;
+        if (!masterOn(store)) { activeSongCached = false; return f; }
         f.song = nowPlaying(ctx);
-        if (f.song == null) return f;
+        if (f.song == null) { activeSongCached = false; return f; }
         String[] d = displayLines(ctx, store, f.song);
         f.plain = plainFromDisplay(d, store);
         f.richKey = richKey(store, f.song);
@@ -1807,6 +1837,10 @@ final class Lyrics {
             fetchingKey = key;
             currentFetchToken = token;
         }
+        // Fetch just began, first line not here yet: stop the
+        // banner NOW (Prioritize lyric), don't wait for a tick.
+        // Posted to main, so safe under the caller's Lyrics lock.
+        OverlayService.lyricGateChanged();
         boolean queued = Exec.lyrics(() -> {
             Parsed result = null;
             try {

@@ -5018,6 +5018,82 @@ public class DebugTests {
                 ok("landscape usable source readable "+e,false);
             }
         }
+        // ---- lyric-active banner gate: stop before first line ----
+        {
+            // Active BEFORE window added: fast loop / fetch /
+            // playback, windowAdded=false, prioritize ON.
+            ok("lyric active fast loop pre-window",
+                OverlayService.lyricActiveState(
+                    true,false,true,false,false));
+            ok("lyric active fetch pre-window",
+                OverlayService.lyricActiveState(
+                    true,false,false,false,
+                    Lyrics.activeSongState(true,true,false,true)));
+            ok("lyric active playing pre-line",
+                OverlayService.lyricActiveState(
+                    true,false,false,false,
+                    Lyrics.activeSongState(true,true,false,false)));
+            ok("bc stopped pre-line prioritize",
+                !Broadcast.shouldShowState(true,true,
+                    OverlayService.lyricActiveState(
+                        true,false,true,false,false),true));
+            // Master ON alone, no song/loop/window: banner shows.
+            ok("lyric master alone not active",
+                !OverlayService.lyricActiveState(
+                    true,false,false,false,
+                    Lyrics.activeSongState(false,false,false,false)));
+            ok("bc shows master alone no song",
+                Broadcast.shouldShowState(true,true,
+                    OverlayService.lyricActiveState(
+                        true,false,false,false,false),true));
+            ok("lyric paused not shown inactive",
+                !Lyrics.activeSongState(true,false,false,false));
+            ok("lyric paused shown active",
+                Lyrics.activeSongState(true,false,true,false));
+            // Loop inactive (master off / no lyrics label /
+            // screen off): never active, banner allowed.
+            ok("lyric loop inactive never active",
+                !OverlayService.lyricActiveState(
+                    false,true,true,true,true));
+            // Prioritize OFF: sharing unchanged.
+            ok("bc allowed prioritize off",
+                Broadcast.shouldShowState(true,true,true,false));
+            // Stopping playback / clearing active: resume.
+            ok("bc resumes after stop",
+                Broadcast.shouldShowState(true,true,
+                    OverlayService.lyricActiveState(
+                        true,false,false,false,
+                        Lyrics.activeSongState(
+                            false,false,false,false)),true));
+            ok("bc master off still off",
+                !Broadcast.shouldShowState(false,true,false,true));
+            ok("bc mode off still off",
+                !Broadcast.shouldShowState(true,false,false,true));
+            try {
+                String svL=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/com/modern/overlayinfo/newui/OverlayService.java")),"UTF-8");
+                String lyL=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/java/com/modern/overlayinfo/newui/Lyrics.java")),"UTF-8");
+                ok("bc gate uses lyricActive not window",
+                    svL.contains("static boolean lyricActive()")
+                    &&svL.contains("lyricActive())) { hideBroadcast()")
+                    &&svL.contains("boolean lyric = lyricActive();")
+                    &&!svL.contains(
+                        "shouldShow(store, store.currentMode(),\n                    lyricWindowVisible())"));
+                ok("lyric gate instant hide resume",
+                    svL.contains("static void lyricGateChanged()")
+                    &&svL.contains("applyLyricGate();")
+                    &&lyL.contains("OverlayService.lyricGateChanged();")
+                    &&lyL.contains("activePlaybackOrFetch()"));
+                ok("option B untouched lyric gate",
+                    svL.contains("setHorizontallyScrolling(false)")
+                    &&svL.contains("broadcastContainer.setClipChildren(true)"));
+            } catch (Exception e) {
+                ok("lyric gate source readable "+e,false);
+            }
+        }
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
     }

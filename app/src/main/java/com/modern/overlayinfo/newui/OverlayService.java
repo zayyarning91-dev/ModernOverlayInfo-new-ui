@@ -485,6 +485,7 @@ public class OverlayService extends Service {
                 s.handler.removeCallbacks(s.lyricsFastLoop);
                 s.lyricsFastRunning = false;
                 s.cancelLyricNotification();
+                s.applyLyricGate(); // banner resumes at once
             }
             s.scheduleTick(0, false);
         };
@@ -498,6 +499,51 @@ public class OverlayService extends Service {
         if (s == null || s.destroyed) return false;
         LabelWindow w = s.windows.get("lyrics");
         return w != null && w.added;
+    }
+    /** Pure banner gate state: lyric counts as active from
+     *  playback/fetch start, BEFORE the first line/window.
+     *  loopActive already requires master ON + lyrics label in
+     *  mode + screen/overlay on, so masterOn alone (no song)
+     *  is never active and never hides the banner. */
+    static boolean lyricActiveState(boolean loopActive,
+            boolean windowVisible, boolean fastRunning,
+            boolean windowPresent, boolean playbackOrFetch) {
+        return loopActive && (windowVisible || fastRunning
+                || windowPresent || playbackOrFetch);
+    }
+    /** Lyric active right now? Cached state only (window map,
+     *  fast-loop flag, Lyrics' cached playback/fetch flags):
+     *  no media-session IPC, no network, per tick or rotate. */
+    static boolean lyricActive() {
+        OverlayService s = instance;
+        if (s == null || s.destroyed || s.store == null)
+            return false;
+        LabelWindow w = s.windows.get("lyrics");
+        return lyricActiveState(s.lyricsLoopActive(),
+                w != null && w.added, s.lyricsFastRunning,
+                w != null && !w.exiting,
+                Lyrics.activePlaybackOrFetch());
+    }
+    /** Lyric activity may have flipped (fetch began, fast loop
+     *  started/stopped, master toggled): apply the banner gate
+     *  instantly on the main thread -- hide now when lyric just
+     *  became active under Prioritize-lyric, resume cleanly
+     *  when it cleared. No tick is queued, so this can never
+     *  re-trigger the lyrics loop. Safe from any thread. */
+    static void lyricGateChanged() {
+        final OverlayService s = instance;
+        if (s == null || s.destroyed) return;
+        Runnable r = () -> {
+            if (instance == s && !s.destroyed) s.applyLyricGate();
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) r.run();
+        else s.handler.post(r);
+    }
+    private void applyLyricGate() {
+        if (lyricActive() && Broadcast.prioritizeLyric(store))
+            hideBroadcast();
+        else if (!lyricActive() && !broadcastAdded)
+            updateBroadcast(); // resume if it was yielding
     }
     /** Export-time sync of live (non-counter) debug state. */
     static void syncDebugState() {
@@ -520,7 +566,7 @@ public class OverlayService extends Service {
         if (s == null || s.destroyed)
             return "windowCount=0 windowOrderIds=[]"
                     + " broadcastAdded=false promptShowing=false"
-                    + " lyricWindowVisible=false"
+                    + " lyricWindowVisible=false lyricActive=false"
                     + " offlineAnimRunning=false gameCacheSize=0"
                     + " lastValueAnimAtSize=0";
         return "windowCount=" + s.windows.size()
@@ -528,6 +574,7 @@ public class OverlayService extends Service {
                 + " broadcastAdded=" + s.broadcastAdded
                 + " promptShowing=" + s.promptShowing
                 + " lyricWindowVisible=" + lyricWindowVisible()
+                + " lyricActive=" + lyricActive()
                 + " offlineAnimRunning=" + (s.offlineAnim != null)
                 + " gameCacheSize=" + s.gameCache.size()
                 + " lastValueAnimAtSize=" + s.lastValueAnimAt.size();
@@ -989,7 +1036,7 @@ public class OverlayService extends Service {
             broadcastRotating = false;
             if (destroyed || !screenOn || chargeOnly) return;
             if (!Broadcast.shouldShow(store, store.currentMode(),
-                    lyricWindowVisible())) { hideBroadcast(); return; }
+                    lyricActive())) { hideBroadcast(); return; }
             broadcastItems = Broadcast.items(OverlayService.this, store);
             if (broadcastItems.isEmpty()) { hideBroadcast(); return; }
             broadcastIndex = (broadcastIndex + 1) % broadcastItems.size();
@@ -1044,7 +1091,9 @@ public class OverlayService extends Service {
         finally { DebugLog.profileEnd("broadcast", tok); }
     }
     private void updateBroadcastInner() {
-        boolean lyric = lyricWindowVisible();
+        // Active from playback/fetch start, before first line:
+        // banner yields immediately, not at window creation.
+        boolean lyric = lyricActive();
         boolean show = !destroyed && screenOn && !chargeOnly
                 && overlayWanted && Settings.canDrawOverlays(this)
                 && Broadcast.shouldShow(store, store.currentMode(), lyric);
@@ -2856,7 +2905,9 @@ public class OverlayService extends Service {
                         || !m.allLabels().contains("lyrics")) {
                     DebugCounters.lyricsStoppedInactive
                             .incrementAndGet();
-                    lyricsFastRunning = false; return;
+                    lyricsFastRunning = false;
+                    applyLyricGate(); // banner may resume now
+                    return;
                 }
                 if (w != null && !w.exiting) {
                     // ONE Song snapshot per frame (Phase 4): plain,
@@ -2902,6 +2953,11 @@ public class OverlayService extends Service {
                     else DebugCounters.lyricsStoppedInactive
                             .incrementAndGet();
                     lyricsFastRunning = false;
+                    // Playback/window ended: resume banner at
+                    // once if lyric is no longer active (a
+                    // playing song in a line gap stays active
+                    // via cached playback state, gate holds).
+                    applyLyricGate();
                 }
             } catch (Throwable t) {
                 DebugCounters.lyricsErrors.incrementAndGet();
@@ -2913,7 +2969,10 @@ public class OverlayService extends Service {
                 LabelWindow w3 = windows.get("lyrics");
                 if (lyricsLoopActive() && w3 != null && !w3.exiting)
                     handler.postDelayed(this, 500);
-                else lyricsFastRunning = false;
+                else {
+                    lyricsFastRunning = false;
+                    applyLyricGate();
+                }
             }
         }
     };
@@ -2929,6 +2988,9 @@ public class OverlayService extends Service {
         LabelWindow w = windows.get("lyrics");
         if (w == null || w.exiting) return;
         lyricsFastRunning = true;
+        // Loop just started: banner stops instantly under
+        // Prioritize-lyric, zero wait for the next tick/rotate.
+        applyLyricGate();
         long iv = Lyrics.tickIntervalMs(store, appForeground());
         DebugCounters.lyricsLastIntervalMs = iv;
         handler.postDelayed(lyricsFastLoop, iv);
