@@ -1184,7 +1184,13 @@ public class OverlayService extends Service {
             if (animNone && broadcastAnim != null) {
                 broadcastAnim.cancel(); broadcastAnim = null;
             }
-            if (broadcastText.getAlpha() < 1f
+            // Native marquee scrollX is legitimate rolling, not
+            // residue: exempt it like the manual background roll.
+            // (v1.1.4 log: residue reset fired ~30-90ms after
+            // every add, yet banner stayed invisible with
+            // alpha=1/rotX=0/vis=0 -- resetting the same view
+            // was not enough, so discard it and recreate fresh.)
+            boolean residue = broadcastText.getAlpha() < 1f
                     || broadcastText.getScaleX() != 1f
                     || broadcastText.getScaleY() != 1f
                     || broadcastText.getRotation() != 0f
@@ -1192,16 +1198,27 @@ public class OverlayService extends Service {
                     || broadcastText.getRotationY() != 0f
                     || broadcastText.getTranslationX() != 0f
                     || broadcastText.getTranslationY() != 0f
-                    || (!broadcastManualRoll
+                    || (!broadcastManualRoll && !broadcastRolling
                         && broadcastText.getScrollX() != 0)
-                    || broadcastText.getVisibility() != View.VISIBLE) {
-                AnimFx.reset(broadcastText);
-                if (!broadcastManualRoll)
-                    broadcastText.scrollTo(0, 0);
-                broadcastText.setVisibility(View.VISIBLE);
-                broadcastText.invalidate();
+                    || broadcastText.getVisibility() != View.VISIBLE;
+            if (residue) {
                 DebugLog.log("BROADCAST",
-                        "reset stuck transition residue");
+                        "discard stuck banner view alpha="
+                        + broadcastText.getAlpha()
+                        + " scaleX=" + broadcastText.getScaleX()
+                        + " rot=" + broadcastText.getRotation()
+                        + " rotX=" + broadcastText.getRotationX()
+                        + " rotY=" + broadcastText.getRotationY()
+                        + " tx=" + broadcastText.getTranslationX()
+                        + " ty=" + broadcastText.getTranslationY()
+                        + " scrollX=" + broadcastText.getScrollX()
+                        + " vis=" + broadcastText.getVisibility()
+                        + " layer=" + broadcastText.getLayerType()
+                        + " color=#" + Integer.toHexString(
+                            broadcastText.getCurrentTextColor()));
+                discardBroadcastView();
+                showBroadcastItem(false);
+                return;
             }
         }
         // Centre-group position (drag/burn-in aware, like the
@@ -1249,7 +1266,12 @@ public class OverlayService extends Service {
                         + " scrollX=" + broadcastText.getScrollX()
                         + " vis=" + broadcastText.getVisibility()
                         + " textLen="
-                        + broadcastText.getText().length());
+                        + broadcastText.getText().length()
+                        + " color=#" + Integer.toHexString(
+                            broadcastText.getCurrentTextColor())
+                        + " textSizePx=" + broadcastText.getTextSize()
+                        + " gravity=" + broadcastText.getGravity()
+                        + " layer=" + broadcastText.getLayerType());
             } catch (Exception e) {
                 DebugLog.error("broadcast addView", e);
                 return;
@@ -1372,6 +1394,27 @@ public class OverlayService extends Service {
         });
         a.start();
     }
+    /** Remove and forget the banner view entirely: next show
+     *  creates a fresh OutlineTextView, so no stuck layer /
+     *  render-effect / transform / colour state can survive
+     *  a master off/on or a residue self-heal. */
+    private void discardBroadcastView() {
+        stopBroadcastMarquee();
+        if (broadcastAnim != null) {
+            broadcastAnim.cancel(); broadcastAnim = null;
+        }
+        if (broadcastAdded && broadcastText != null) {
+            try { wm.removeView(broadcastText); }
+            catch (Exception ignored) {}
+        }
+        broadcastAdded = false;
+        broadcastText = null;
+        broadcastStyleSig = null;
+        broadcastShownSig = null;
+        broadcastRolling = false;
+        broadcastRollingText = null;
+        bcAppliedX = Integer.MIN_VALUE;
+    }
     private void hideBroadcast() {
         stopBroadcastMarquee();
         stopOfflineAnim();
@@ -1399,6 +1442,9 @@ public class OverlayService extends Service {
             broadcastAdded = false;
             bcAppliedX = Integer.MIN_VALUE;
         }
+        // Fresh view on next show (see discardBroadcastView).
+        broadcastText = null;
+        broadcastStyleSig = null;
     }
     private void removeWindow(LabelWindow w) {
         if (w.anim != null) { w.anim.cancel(); w.anim = null; w.animType = null; }

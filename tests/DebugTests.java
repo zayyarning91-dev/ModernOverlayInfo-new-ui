@@ -3800,8 +3800,12 @@ public class DebugTests {
                 ok("banner animation-off cancels animator",
                     svc.contains("animation off screenOn=")
                     &&svc.contains("animNone && broadcastAnim != null")
-                    &&svc.contains("reset stuck transition residue")
+                    &&svc.contains("discard stuck banner view")
                     &&svc.contains("broadcastText.getRotationY() != 0f"));
+                ok("banner discard recreates fresh view",
+                    svc.contains("discardBroadcastView()")
+                    &&svc.contains("broadcastText = null;")
+                    &&svc.contains("!broadcastManualRoll && !broadcastRolling"));
                 ok("v1115 bg cpu wired",
                     svc.contains("BackgroundCpu.tickIntervalMs")
                     &&svc.contains("stopBackgroundAnimations")
