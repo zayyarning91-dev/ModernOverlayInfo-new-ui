@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 15. */
-    static final String CURRENT_VERSION = "1.1.13-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 16. */
+    static final String CURRENT_VERSION = "1.1.14-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,11 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Lyric colour picker now shows visible colour swatches with a live preview (main + translation) instead of a hex-code list",
+            "Lyric text shadow and translucent backdrop options on the Lyrics page (shadow on/off, backdrop on/off + opacity), lyric text only - other labels unchanged",
+            "Typewriter lyric effect is slower: it now respects the Lyric animation duration setting (200-5000ms) instead of a hard ~700ms cap, in the overlay and the animation preview",
+            "v1.1.14-beta, versionCode 16; APK name ends with -new-ui"),
+        new Entry("v1.1.13-beta",
             "Long lyric lines now split into timed word-boundary chunks across the line duration instead of wrapping/truncating, with the translation always on its own second row (even with marquee on) and chunked the same way",
             "Lyric animation is much slower: its own 200-5000ms duration setting on the Lyrics page (old speed migrated), independent of normal label animation speed",
             "Lyrics is standalone like Broadcast: removed from the general Labels list, with master, per-mode show/hide, animation duration and separate main/translation colours on the Lyrics page; existing centre-lyrics modes keep working",

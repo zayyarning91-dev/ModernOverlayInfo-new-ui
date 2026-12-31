@@ -604,13 +604,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.13-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.14-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog fifteen entries so far",Changelog.entries().size()==15);
+        ok("changelog sixteen entries so far",Changelog.entries().size()==16);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.13-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.14-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -835,7 +835,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.13-beta"));
+            &&Changelog.latestVersion().equals("v1.1.14-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -1051,20 +1051,27 @@ public class DebugTests {
             "[1000,2000]<0,500,0>Hel<500,500,0>lo <1000,1000,0>world");
         eq("krc parts",krc.lines.get(0).parts.size(),3);
         eq("krc part abs time",krc.lines.get(0).parts.get(1).startMs,1500L);
-        // Typewriter line reveal: fast at line start (~700ms max),
-        // then full line stays (no estimated word timing)
+        // Typewriter reveal respects lyrics_anim_ms (slow, no
+        // 700ms cap), capped at 85% of the line span.
         eq("typewriter start",Lyrics.typewriterChars("hello world",1000,6000,1000),0);
         ok("typewriter mid reveal",Lyrics.typewriterChars("hello world",1000,6000,1150)>0
             &&Lyrics.typewriterChars("hello world",1000,6000,1150)<11);
-        eq("typewriter full after reveal",Lyrics.typewriterChars("hello world",1000,6000,1800),11);
+        ok("typewriter slow not full at 800ms",
+           Lyrics.typewriterChars("hello world",1000,6000,1800)<11);
+        eq("typewriter full after reveal",Lyrics.typewriterChars("hello world",1000,6000,3700),11);
         eq("typewriter full stays",Lyrics.typewriterChars("hello world",1000,6000,5900),11);
         eq("typewriter seek into line full",Lyrics.typewriterChars("hello world",1000,6000,4000),11);
-        ok("typewriter reveal cap 700",
-           Lyrics.typewriterRevealMs("a very long lyric line that keeps going and going on",0,8000)<=700);
-        ok("typewriter short line faster",
-           Lyrics.typewriterRevealMs("hi",0,8000)<Lyrics.typewriterRevealMs("hello world this is longer",0,8000));
+        eq("typewriter reveal = animMs",
+           Lyrics.typewriterRevealMs("hello world",0,8000,2600),2600L);
+        eq("typewriter reveal slow setting",
+           Lyrics.typewriterRevealMs("hello world",0,9000,5000),5000L);
+        eq("typewriter reveal fast setting",
+           Lyrics.typewriterRevealMs("hello world",0,8000,200),200L);
+        ok("typewriter slower setting fewer chars",
+           Lyrics.typewriterChars("hello world",0,9000,1000,5000)
+           <Lyrics.typewriterChars("hello world",0,9000,1000,500));
         ok("typewriter reveal within short line",
-           Lyrics.typewriterRevealMs("hello world",0,400)<=340);
+           Lyrics.typewriterRevealMs("hello world",0,400,2600)<=340);
         eq("typewriter seek back",Lyrics.typewriterChars("hello world",1000,3000,1200),
            Lyrics.typewriterChars("hello world",1000,3000,1200));
         ok("typewriter pause frozen",
@@ -2747,7 +2754,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 15",build6.contains("VERSION_CODE=15"));
+            ok("version code 16",build6.contains("VERSION_CODE=16"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2837,11 +2844,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.13-beta")
-                    &&build192.contains("VERSION_CODE=15")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.14-beta")
+                    &&build192.contains("VERSION_CODE=16")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.13-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.14-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -5173,6 +5180,29 @@ public class DebugTests {
                     dbg.contains("lyrics_translation=")
                     && dbg.contains("lyrics_google_translate=")
                     && dbg.contains("lyrics_translate_lang="));
+                ok("colour picker swatches not hex list",
+                    ma.contains("visible swatches")
+                    && ma.contains("LabelColors.PALETTE[j]")
+                    && ma.contains("Main lyric preview")
+                    && ma.contains("Tap to pick a colour"));
+                ok("lyric shadow backdrop options",
+                    ma.contains("lyrics_text_shadow")
+                    && ma.contains("lyrics_backdrop")
+                    && ma.contains("lyrics_backdrop_alpha_pct")
+                    && sv.contains("lyrics_text_shadow")
+                    && sv.contains("GradientDrawable")
+                    && sv.contains("TextFx.backdropAlpha")
+                    && sc.contains("lyrics_text_shadow")
+                    && sc.contains("lyrics_backdrop_alpha_pct")
+                    && dbg.contains("lyrics_backdrop="));
+                ok("backdrop alpha math",
+                    TextFx.backdropAlpha(0)==0
+                    && TextFx.backdropAlpha(45)==115
+                    && TextFx.backdropAlpha(90)==230
+                    && TextFx.backdropAlpha(200)==230);
+                ok("typewriter respects anim ms source",
+                    ly.contains("posMs, entranceDurMs")
+                    && ma.contains("store.lyricsAnimMs()"));
                 ok("google translate debuglog",
                     ly.contains("DebugLog.log(\"LYRICS\", \"google translate failed"));
             } catch (Exception e) {

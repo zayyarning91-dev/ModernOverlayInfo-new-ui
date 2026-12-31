@@ -41,6 +41,11 @@ final class TextFx {
         float r = relativeProduct > 0 ? relativeProduct : 1f;
         return basePx > 0 ? basePx * r : 0f;
     }
+    /** Lyric backdrop opacity percent (0..90) -> paint alpha. */
+    static int backdropAlpha(int pct) {
+        int p = Math.max(0, Math.min(90, pct));
+        return Math.round(255f * p / 100f);
+    }
     static float shadowDyPx(float textSizePx, int strength) {
         int s = clampStrength(strength);
         if (s == 0 || textSizePx <= 0) return 0f;

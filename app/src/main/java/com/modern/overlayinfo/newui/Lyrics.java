@@ -551,26 +551,36 @@ final class Lyrics {
         }
         return letters==0||latin>letters*3/4;
     }
-    /** Typewriter reveal window: fast at line start (~700ms max,
-     *  shorter lines proportionally less), then the full line stays
-     *  until the next line. Never longer than the line itself. */
-    static long typewriterRevealMs(String text,long atMs,long nextAtMs){
+    /** Typewriter reveal window: the user's lyrics_anim_ms duration
+     *  (200..5000ms), never longer than 85% of the line itself so
+     *  the full line still shows before the next line. The old
+     *  hard ~700ms cap ignored the speed setting (too fast). */
+    static long typewriterRevealMs(String text,long atMs,long nextAtMs,
+                                   long animMs){
         if(text==null||text.isEmpty()) return 0;
         long span=nextAtMs>atMs?nextAtMs-atMs:3000;
-        long reveal=Math.max(300,Math.min(700,text.length()*28L));
+        long reveal=LyricAnimations.clampDurationMs((int)animMs);
         return Math.min(reveal,Math.max(120,span*85/100));
+    }
+    static long typewriterRevealMs(String text,long atMs,long nextAtMs){
+        return typewriterRevealMs(text,atMs,nextAtMs,2600);
     }
     /** Typewriter reveal count for a line: chars shown at posMs.
      *  Pure; pause freezes posMs, seek past the reveal = full line,
      *  seek back into the reveal replays it. */
-    static int typewriterChars(String text,long atMs,long nextAtMs,long posMs){
+    static int typewriterChars(String text,long atMs,long nextAtMs,
+                               long posMs,long animMs){
         if(text==null||text.isEmpty()) return 0;
-        long reveal=typewriterRevealMs(text,atMs,nextAtMs);
+        long reveal=typewriterRevealMs(text,atMs,nextAtMs,animMs);
         if(posMs<=atMs) return 0;
         if(posMs>=atMs+reveal) return text.length();
         double f=(double)(posMs-atMs)/reveal;
         return Math.max(0,Math.min(text.length(),
             (int)Math.round(f*text.length())));
+    }
+    static int typewriterChars(String text,long atMs,long nextAtMs,
+                               long posMs){
+        return typewriterChars(text,atMs,nextAtMs,posMs,2600);
     }
     /** Effective shift: global offset + word/line trim (+ = earlier). */
     static long trimMs(int tier, long offsetMs, long wordTrimMs,
@@ -1565,7 +1575,7 @@ final class Lyrics {
         switch (type) {
             case LyricAnimations.TYPEWRITER: {
                 int shown = typewriterChars(main, lineAtMs, nextAtMs,
-                        posMs);
+                        posMs, entranceDurMs);
                 sb.append(main);
                 if (shown < main.length()) {
                     span(sb, new ForegroundColorSpan(COL_HIDDEN),
@@ -1607,6 +1617,10 @@ final class Lyrics {
      *  (0..1 loop). Syllable sample uses fake part timings. */
     static CharSequence previewRich(String type, boolean syllable,
                                     float p) {
+        return previewRich(type, syllable, p, 2600);
+    }
+    static CharSequence previewRich(String type, boolean syllable,
+                                    float p, int durMs) {
         String sample = "I can make all the tables turn";
         if (syllable) {
             String[] words = sample.split(" ");
@@ -1620,8 +1634,10 @@ final class Lyrics {
             return richFor(type, true, sample, parts,
                     Math.round(p * t), 0, t, 850);
         }
+        int dur = LyricAnimations.clampDurationMs(durMs);
         return richFor(type, false, sample, null,
-                Math.round(p * 850), 0, 3000, 850);
+                Math.round(p * dur), 0, Math.max(3000, dur + 1000),
+                dur);
     }
     /** Rich overlay text per the selected lyric animation, with the
      *  translation smaller on the second line when enabled. */
@@ -1710,7 +1726,7 @@ final class Lyrics {
                     ? p.lines.get(idx + 1).atMs
                     : (l.endMs > l.atMs ? l.endMs : l.atMs + 3000);
             return l.atMs + ":t:typewriter:" + typewriterChars(
-                    l.text, l.atMs, next, pos);
+                    l.text, l.atMs, next, pos, store.lyricsAnimMs());
         }
         int dur = store.lyricsAnimMs();
         return l.atMs + ":t:" + type + ":"

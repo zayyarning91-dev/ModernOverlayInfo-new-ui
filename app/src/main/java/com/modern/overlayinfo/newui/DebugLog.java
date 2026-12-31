@@ -416,7 +416,13 @@ final class DebugLog {
               .append(store.getBool("lyrics_google_translate", false))
               .append(" lyrics_translate_lang=")
               .append(store.getStr("lyrics_translate_lang", "en"))
-              .append(" lyrics_anim_ms=").append(store.lyricsAnimMs());
+              .append(" lyrics_anim_ms=").append(store.lyricsAnimMs())
+              .append(" lyrics_text_shadow=")
+              .append(store.getBool("lyrics_text_shadow", true))
+              .append(" lyrics_backdrop=")
+              .append(store.getBool("lyrics_backdrop", true))
+              .append(" lyrics_backdrop_alpha_pct=")
+              .append(store.getInt("lyrics_backdrop_alpha_pct", 45));
             sb.append("\nlyricsMaster=")
               .append(Lyrics.masterOn(store))
               .append(" broadcastMaster=")

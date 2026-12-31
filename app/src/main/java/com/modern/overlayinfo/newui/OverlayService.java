@@ -7,6 +7,7 @@ import android.content.*;
 import android.content.pm.*;
 import android.content.pm.ServiceInfo;
 import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
 import android.media.*;
 import android.net.Uri;
 import android.os.*;
@@ -1867,6 +1868,22 @@ public class OverlayService extends Service {
         // Lyrics: two dedicated single-line rows (main + translation),
         // timed chunks instead of wrap/marquee hiding translation.
         if ("lyrics".equals(w.id)) {
+            // Lyric-only text shadow + backdrop (own switches,
+            // independent of the mode outline/shadow for labels).
+            boolean lyrShadow = store.getBool(
+                    "lyrics_text_shadow", true);
+            int lyrShadowStrength = Math.max(m.shadowStrength, 85);
+            w.tv.setFx(m.outlineOn, m.outlineStrength,
+                    lyrShadow, lyrShadowStrength);
+            if (store.getBool("lyrics_backdrop", true)) {
+                GradientDrawable bg = new GradientDrawable();
+                bg.setShape(GradientDrawable.RECTANGLE);
+                bg.setCornerRadius(Theme.dp(this, 10));
+                bg.setColor(Color.argb(TextFx.backdropAlpha(
+                        store.getInt("lyrics_backdrop_alpha_pct", 45)),
+                        0, 0, 0));
+                w.root.setBackground(bg);
+            } else w.root.setBackgroundColor(Color.TRANSPARENT);
             int fixedW = lyricsFixedWidthPx();
             w.tv.setMaxWidth(fixedW);
             w.tv.setMinWidth(fixedW);
@@ -1885,7 +1902,7 @@ public class OverlayService extends Service {
                 w.tv2.setLetterSpacing(m.letterSpacing);
                 w.tv2.setTypeface(w.tv.getTypeface());
                 w.tv2.setFx(m.outlineOn, m.outlineStrength,
-                        m.shadowOn, m.shadowStrength);
+                        lyrShadow, lyrShadowStrength);
                 w.tv2.setTextColor(store.lyricsTransColor());
                 w.tv2.setMaxWidth(fixedW); w.tv2.setMinWidth(fixedW);
                 w.tv2.setWidth(fixedW);
@@ -2257,6 +2274,11 @@ public class OverlayService extends Service {
                 + "|" + Lyrics.textAnim(store)
                 + "|" + store.getBool("lyrics_translation", false)
                 + "|" + store.getBool("lyrics_trans_second_line", true)
+                + "|" + store.getBool("lyrics_text_shadow", true)
+                + "|" + store.getBool("lyrics_backdrop", true)
+                + "|" + store.getInt("lyrics_backdrop_alpha_pct", 45)
+                + "|" + store.lyricsMainColor()
+                + "|" + store.lyricsTransColor()
                 + "|" + m.textSize + "|" + m.spacing
                 + "|" + m.letterSpacing + "|" + m.opacity + "|" + m.font
                 + "|" + m.draggable + "|" + m.outlineOn + "|" + m.outlineStrength

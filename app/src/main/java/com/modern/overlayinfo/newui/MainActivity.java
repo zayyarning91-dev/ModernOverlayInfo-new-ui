@@ -2182,11 +2182,21 @@ public class MainActivity extends Activity
         lyr.addView(lyricsStepperRow("Lyric animation duration",
                 "lyrics_anim_ms", 2600, 200, 5000, 200, " ms"));
         lyr.addView(accessRow("tag", "Main lyric colour",
-                LabelColors.formatHex(store.lyricsMainColor()),
+                "Tap to pick a colour",
                 v -> lyricsColorDialog(true)));
         lyr.addView(accessRow("tag", "Translation colour",
-                LabelColors.formatHex(store.lyricsTransColor()),
+                "Tap to pick a colour",
                 v -> lyricsColorDialog(false)));
+        lyr.addView(switchRow("tag", "Lyric text shadow",
+                "Soft shadow behind lyric text",
+                "lyrics_text_shadow", true,
+                () -> OverlayService.refreshNow()));
+        lyr.addView(switchRow("tag", "Lyric backdrop",
+                "Translucent dark backdrop behind lyrics",
+                "lyrics_backdrop", true,
+                () -> OverlayService.refreshNow()));
+        lyr.addView(lyricsStepperRow("Backdrop opacity",
+                "lyrics_backdrop_alpha_pct", 45, 0, 90, 5, "%"));
         lyr.addView(switchRow("refresh", "Quick line changes",
                 "Next line snaps in slightly early",
                 "lyrics_quick_line", false,
@@ -2339,12 +2349,14 @@ public class MainActivity extends Activity
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         final ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
-        anim.setDuration(syllable ? 2800 : 1200);
+        anim.setDuration(syllable ? 2800
+                : Math.max(600, store.lyricsAnimMs()));
         anim.setRepeatCount(ValueAnimator.INFINITE);
         anim.setRepeatMode(ValueAnimator.RESTART);
         anim.addUpdateListener(v -> {
             float p = (Float) v.getAnimatedValue();
-            sample.setText(Lyrics.previewRich(selected[0], syllable, p));
+            sample.setText(Lyrics.previewRich(selected[0], syllable, p,
+                    store.lyricsAnimMs()));
             AnimFx.applyLyric(sample, selected[0],
                     syllable ? (p * 7f) % 1f : p, syllable,
                     getResources().getDisplayMetrics().density);
@@ -2674,17 +2686,74 @@ public class MainActivity extends Activity
     View lyricsMasterRow() {
         return settingsScreenOrCreate().lyricsMasterRow();
     }
+    /** Colour picker with visible swatches (same palette/grid as
+     *  the label sheet), live preview in the chosen colour, and
+     *  only the selected hex shown -- never a hex-only list. */
     void lyricsColorDialog(boolean main) {
-        String[] names = new String[LabelColors.PALETTE.length];
-        for (int i = 0; i < names.length; i++)
-            names[i] = LabelColors.formatHex(LabelColors.PALETTE[i]);
+        final int[] cur = {main ? store.lyricsMainColor()
+                : store.lyricsTransColor()};
+        LinearLayout box = Theme.col(this);
+        box.setPadding(Theme.dp(this, 16), Theme.dp(this, 12),
+                Theme.dp(this, 16), Theme.dp(this, 8));
+        final TextView preview = Theme.text(this,
+                main ? "Main lyric preview" : "Translation preview",
+                16, cur[0] | 0xFF000000, true);
+        preview.setGravity(Gravity.CENTER);
+        preview.setBackgroundColor(Color.BLACK);
+        preview.setPadding(Theme.dp(this, 8), Theme.dp(this, 12),
+                Theme.dp(this, 8), Theme.dp(this, 12));
+        box.addView(preview, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        final TextView selHex = Theme.text(this,
+                LabelColors.formatHex(cur[0]), 12, Theme.FAINT, false);
+        selHex.setGravity(Gravity.CENTER);
+        Theme.margins(selHex, this, 0, 8, 0, 8);
+        box.addView(selHex);
+        final java.util.List<View> swatches = new ArrayList<>();
+        for (int r = 0; r < LabelColors.PALETTE.length; r += 6) {
+            LinearLayout prow = Theme.row(this);
+            for (int i = r; i < Math.min(r + 6,
+                    LabelColors.PALETTE.length); i++) {
+                final int c = LabelColors.PALETTE[i];
+                FrameLayout cell = new FrameLayout(this);
+                View sw = new View(this);
+                sw.setBackground(Theme.panel(this, c, 999,
+                        (cur[0] | 0xFF000000) == c
+                                ? Theme.ACCENT : Theme.BORDER_SOFT));
+                FrameLayout.LayoutParams swLp =
+                        new FrameLayout.LayoutParams(Theme.dp(this, 36),
+                                Theme.dp(this, 36));
+                swLp.gravity = Gravity.CENTER;
+                cell.addView(sw, swLp);
+                cell.setMinimumHeight(Theme.dp(this,
+                        UiFactory.MIN_TOUCH_DP));
+                cell.setContentDescription("Colour "
+                        + LabelColors.formatHex(c));
+                cell.setOnClickListener(v -> {
+                    cur[0] = c;
+                    if (main) store.setLyricsMainColor(c);
+                    else store.setLyricsTransColor(c);
+                    preview.setTextColor(c);
+                    selHex.setText(LabelColors.formatHex(c));
+                    for (int j = 0; j < swatches.size(); j++)
+                        swatches.get(j).setBackground(Theme.panel(this,
+                                LabelColors.PALETTE[j], 999,
+                                LabelColors.PALETTE[j] == c
+                                        ? Theme.ACCENT
+                                        : Theme.BORDER_SOFT));
+                    OverlayService.refreshNow();
+                });
+                swatches.add(sw);
+                prow.addView(cell, Theme.lpW(this, 1));
+            }
+            box.addView(prow);
+        }
         new AlertDialog.Builder(this)
                 .setTitle(main ? "Main lyric colour"
                         : "Translation colour")
-                .setItems(names, (d, w) -> {
-                    int c = LabelColors.PALETTE[w];
-                    if (main) store.setLyricsMainColor(c);
-                    else store.setLyricsTransColor(c);
+                .setView(box)
+                .setPositiveButton("Done", (d, w) -> {
                     OverlayService.refreshNow();
                     showSubPage("lyrics");
                 }).show();
