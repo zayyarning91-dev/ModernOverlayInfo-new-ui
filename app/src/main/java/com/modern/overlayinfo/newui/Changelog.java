@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 6. */
-    static final String CURRENT_VERSION = "1.1.4-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 7. */
+    static final String CURRENT_VERSION = "1.1.5-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Broadcast banner still invisible after v1.1.4: when stuck transition residue is detected the old banner view is now discarded and a fresh view is created (also on master off/on), so no stuck layer/transform/colour state can keep it hidden; native marquee scroll is no longer mistaken for residue, and discard/add diagnostics are logged",
+            "v1.1.5-beta, versionCode 7; APK name ends with -new-ui"),
+        new Entry("v1.1.4-beta",
             "Broadcast banner no longer disappears after setting its transition animation to None: a running entrance animator is now cancelled before the banner view is reset, and the banner self-heal also restores rotation, scroll and visibility, so the banner stays visible while items keep rotating",
             "v1.1.4-beta, versionCode 6; APK name ends with -new-ui"),
         new Entry("v1.1.3-beta",
