@@ -3312,6 +3312,69 @@ public class DebugTests {
                     Arrays.asList("Thaipusam \u00B7 Today",
                         "Thaipusam")),
                 Arrays.asList("Thaipusam (regional)"));
+            // Duplicate "(regional holiday) (regional)" fix
+            // (owner 2027-01-01, v1.1.10 screenshot): feed tags
+            // stripped, global wins, "(regional)" exactly once.
+            eq("bc regional holiday tag alone once",
+                Broadcast.regionalHolidayTexts(
+                    Arrays.asList(),
+                    Arrays.asList("New Year's Day (regional holiday)")),
+                Arrays.asList("New Year's Day (regional)"));
+            eq("bc global plus regional holiday tag global only",
+                Broadcast.regionalHolidayTexts(
+                    Arrays.asList("New Year's Day"),
+                    Arrays.asList("New Year's Day (regional holiday)")),
+                Arrays.asList());
+            eq("bc thaipusam regional holiday tag once",
+                Broadcast.regionalHolidayTexts(
+                    Arrays.asList(),
+                    Arrays.asList("Thaipusam (regional holiday)")),
+                Arrays.asList("Thaipusam (regional)"));
+            eq("bc already regional tagged idempotent",
+                Broadcast.regionalHolidayTexts(
+                    Arrays.asList(),
+                    Arrays.asList("Something (regional)",
+                        "Something (regional) (regional)")),
+                Arrays.asList("Something (regional)"));
+            eq("bc normalize strips local state tags",
+                Broadcast.normalizeHolidayName(
+                    "  Harvest   Day (local holiday) "),
+                "Harvest Day");
+            eq("bc normalize strips state holiday tag",
+                Broadcast.normalizeHolidayName(
+                    "Founding Day (State Holiday)"),
+                "Founding Day");
+            ok("bc regional tag detected",
+                Broadcast.holidayNameIsRegional(
+                    "New Year's Day (regional holiday)")
+                &&!Broadcast.holidayNameIsRegional("New Year's Day"));
+            // Inside the local feed: national + regional same
+            // day = national only; regional-only labelled once;
+            // national-only stays clean (no "(regional)").
+            eq("bc local national plus regional national only",
+                Broadcast.localHolidayTexts(
+                    Arrays.asList("New Year's Day"),
+                    Arrays.asList("New Year's Day (regional holiday)")),
+                Arrays.asList("New Year's Day"));
+            eq("bc local regional only labelled once",
+                Broadcast.localHolidayTexts(
+                    Arrays.asList(),
+                    Arrays.asList("Thaipusam (regional holiday)")),
+                Arrays.asList("Thaipusam (regional)"));
+            eq("bc local national only clean",
+                Broadcast.localHolidayTexts(
+                    Arrays.asList("Merdeka Day"),
+                    Arrays.asList()),
+                Arrays.asList("Merdeka Day"));
+            // World vs local: same normalized name shows once
+            // (global), regional-only local keeps its label.
+            eq("bc local beside global deduped",
+                Broadcast.localTextsBesideGlobal(
+                    Arrays.asList("New Year's Day"),
+                    Arrays.asList("New Year's Day",
+                        "New Year's Day (regional holiday)",
+                        "Thaipusam (regional)")),
+                Arrays.asList("Thaipusam (regional)"));
             cal.clear(); cal.set(2026,7,31,12,0);
             eq("bc malaysia fixed no today no my",
                 Broadcast.malaysiaFixedToday(cal.getTimeInMillis()),

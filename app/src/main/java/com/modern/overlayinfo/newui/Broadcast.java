@@ -1047,13 +1047,18 @@ final class Broadcast {
         // regional-only holiday is labelled "(regional)".
         // No trailing "Today" (owner 2027-01-01: too long).
         List<String> globalHolidays = contentOn(s, "world")
-                ? todayWorldObservances(now) : new ArrayList<>();
-        List<String> regionalHolidays = contentOn(s, "malaysia")
+                ? cleanHolidayTexts(todayWorldObservances(now))
+                : new ArrayList<>();
+        // todayLocalHolidays already dedupes national vs
+        // regional and labels regional-only "(regional)" once;
+        // beside the world list, a same-name local holiday is
+        // dropped so the global one shows alone.
+        List<String> localHolidays = contentOn(s, "malaysia")
                 ? todayLocalHolidays(s, now) : new ArrayList<>();
         for (String t : globalHolidays)
             out.add(new Item("world", t, ""));
-        for (String t : regionalHolidayTexts(globalHolidays,
-                regionalHolidays))
+        for (String t : localTextsBesideGlobal(globalHolidays,
+                localHolidays))
             out.add(new Item("local", t, ""));
         if (contentOn(s, "countday"))
             for (CountDay c : countDays(s))
@@ -1634,7 +1639,10 @@ final class Broadcast {
     /** Regional holidays to show beside the global ones:
      *  a regional holiday that is the same as a shown global
      *  one is dropped (global only); a regional-only one is
-     *  labelled "(regional)". No trailing "Today". Pure. */
+     *  labelled "(regional)" exactly once. Feed tags such as
+     *  "(regional holiday)" are stripped first, never stacked
+     *  ("(regional holiday) (regional)"). No trailing
+     *  "Today". Pure. */
     static List<String> regionalHolidayTexts(
             List<String> global, List<String> regional) {
         Set<String> globalKeys = new LinkedHashSet<>();
@@ -1643,7 +1651,7 @@ final class Broadcast {
         List<String> out = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
         if (regional != null) for (String t : regional) {
-            String name = stripHolidaySuffix(t);
+            String name = normalizeHolidayName(t);
             if (name.isEmpty()) continue;
             String key = holidayKey(name);
             if (globalKeys.contains(key) || !seen.add(key))
@@ -1652,16 +1660,92 @@ final class Broadcast {
         }
         return out;
     }
-    /** Holiday name without trailing "· Today" / "(regional)"
-     *  / "(MY)" decorations. Pure. */
+    /** Local (country feed) holidays for today, display-ready:
+     *  the same holiday as national AND regional shows only
+     *  the national one (clean, no suffix); a regional-only
+     *  one is "<clean name> (regional)" exactly once; a
+     *  national-only one stays clean. Pure. */
+    static List<String> localHolidayTexts(
+            List<String> national, List<String> regional) {
+        List<String> out = cleanHolidayTexts(national);
+        out.addAll(regionalHolidayTexts(
+                new ArrayList<>(out), regional));
+        return out;
+    }
+    /** Display-ready local holidays beside the world list:
+     *  a local holiday with the same normalized name as a
+     *  shown global one is dropped (global only, no duplicate
+     *  between world and local); the rest keep their single
+     *  "(regional)" label when they carry one. Pure. */
+    static List<String> localTextsBesideGlobal(
+            List<String> global, List<String> local) {
+        Set<String> globalKeys = new LinkedHashSet<>();
+        if (global != null)
+            for (String t : global) globalKeys.add(holidayKey(t));
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        if (local != null) for (String t : local) {
+            String name = normalizeHolidayName(t);
+            if (name.isEmpty()) continue;
+            String key = holidayKey(name);
+            if (globalKeys.contains(key) || !seen.add(key))
+                continue;
+            out.add(holidayNameIsRegional(t)
+                    ? name + " (regional)" : name);
+        }
+        return out;
+    }
+    /** Clean holiday names, deduped by normalized key. Pure. */
+    static List<String> cleanHolidayTexts(List<String> names) {
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        if (names != null) for (String t : names) {
+            String name = normalizeHolidayName(t);
+            if (!name.isEmpty() && seen.add(holidayKey(name)))
+                out.add(name);
+        }
+        return out;
+    }
+    /** True when a feed name carries a regional tag:
+     *  "(regional holiday)" / "(regional)" / "(local holiday)"
+     *  / "(state holiday)", anywhere, any case. Pure. */
+    static boolean holidayNameIsRegional(String t) {
+        return t != null && t.matches(
+                "(?is).*\\(\\s*(regional holiday|regional"
+                + "|local holiday|state holiday)\\s*\\).*");
+    }
+    /** Base holiday name with every redundant regional tag
+     *  stripped ("New Year's Day (regional holiday)" ->
+     *  "New Year's Day"), whitespace collapsed. Pure. */
+    static String stripHolidayRegionTag(String t) {
+        if (t == null) return "";
+        String name = t.replaceAll(
+                "(?i)\\(\\s*(regional holiday|regional"
+                + "|local holiday|state holiday)\\s*\\)", " ");
+        name = name.replaceAll("\\s+([,.;:])", "$1");
+        return name.replaceAll("\\s+", " ").trim();
+    }
+    /** Normalized base holiday name: regional tags, trailing
+     *  "· Today" and "(MY)" decorations stripped, whitespace
+     *  collapsed. Pure. */
+    static String normalizeHolidayName(String t) {
+        return stripHolidaySuffix(t);
+    }
+    /** Holiday name without regional tags / trailing
+     *  "· Today" / "(MY)" decorations. Pure. */
     static String stripHolidaySuffix(String t) {
         if (t == null) return "";
-        String name = t.trim();
+        String name = stripHolidayRegionTag(t.trim());
         name = name.replaceAll(
                 "(?i)\\s*[\\u00B7\\-]\\s*Today\\s*$", "");
         name = name.replaceAll(
-                "(?i)\\s*\\((regional|MY)\\)\\s*$", "");
-        return name.trim();
+                "(?i)\\s*\\(MY\\)\\s*$", "");
+        // A tag can sit before "· Today" / "(MY)"; strip again
+        // so no order of decorations survives.
+        name = stripHolidayRegionTag(name);
+        name = name.replaceAll(
+                "(?i)\\s*[\\u00B7\\-]\\s*Today\\s*$", "");
+        return name.replaceAll("\\s+", " ").trim();
     }
     /** Comparison key so the same holiday from the global
      *  and regional sources matches despite case, punctuation
@@ -1713,8 +1797,14 @@ final class Broadcast {
         return countryCode(s) + "|" + now.get(Calendar.YEAR);
     }
     /** Today's local holidays from the full-year cache, filtered
-     *  by selected subdivision (national always included).
-     *  Cache line: yyyy-MM-dd|name|* or sub1,sub2. */
+     *  by selected subdivision (national always included),
+     *  display-ready: national vs regional deduped by
+     *  normalized name (same holiday both ways = national
+     *  only, clean; regional-only = "<clean> (regional)"
+     *  once). A feed name tagged "(regional holiday)" etc.
+     *  counts as regional even on a national ("*") cache line
+     *  (Google ICS marks every line national). Cache line:
+     *  yyyy-MM-dd|name|* or sub1,sub2. */
     static List<String> todayLocalHolidays(Store s, long nowMs) {
         Calendar now = Calendar.getInstance();
         now.setTimeInMillis(nowMs);
@@ -1722,28 +1812,35 @@ final class Broadcast {
         int tm = now.get(Calendar.MONTH) + 1;
         int td = now.get(Calendar.DAY_OF_MONTH);
         String sub = subdivisionCode(s);
-        List<String> out = new ArrayList<>();
         String cache = s.getStr("bc_holiday_cache", "");
         if (holidayCacheKey(s, nowMs)
                 .equals(s.getStr("bc_holiday_key", ""))) {
+            List<String> national = new ArrayList<>();
+            List<String> regional = new ArrayList<>();
             for (String line : cache.split("\n")) {
                 String[] parts = line.split("\\|", -1);
                 if (parts.length < 3
                         || !sameDate(parts[0], ty, tm, td)) continue;
-                boolean national = "*".equals(parts[2]);
+                boolean nationwide = "*".equals(parts[2]);
                 boolean mine = !sub.isEmpty()
                         && ("," + parts[2] + ",").contains("," + sub + ",");
-                if (national || mine)
-                    out.add(parts[1].trim());
+                if (!nationwide && !mine) continue;
+                String name = parts[1].trim();
+                if (nationwide && !holidayNameIsRegional(name))
+                    national.add(name);
+                else
+                    regional.add(name);
             }
-            return out;
+            return localHolidayTexts(national, regional);
         }
-        // No valid year cache yet: Malaysia fixed dates offline.
+        // No valid year cache yet: Malaysia fixed dates offline
+        // (national, clean, no "(regional)").
+        List<String> out = new ArrayList<>();
         if ("MY".equals(countryCode(s))) {
             String t = malaysiaFixedToday(nowMs);
             if (!t.isEmpty()) out.add(t);
         }
-        return out;
+        return localHolidayTexts(out, new ArrayList<>());
     }
     /** Cache date equals y/m/d, padded or unpadded. Pure. */
     static boolean sameDate(String cacheDate, int y, int m, int d) {
