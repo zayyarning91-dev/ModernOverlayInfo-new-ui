@@ -3797,6 +3797,11 @@ public class DebugTests {
                         &&Lyrics.lineIndexAt(null,0,0)==-1
                         &&Lyrics.lineObjAt(ls,2000,500).text.equals("l2"));
                 }
+                ok("banner animation-off cancels animator",
+                    svc.contains("animation off screenOn=")
+                    &&svc.contains("animNone && broadcastAnim != null")
+                    &&svc.contains("reset stuck transition residue")
+                    &&svc.contains("broadcastText.getRotationY() != 0f"));
                 ok("v1115 bg cpu wired",
                     svc.contains("BackgroundCpu.tickIntervalMs")
                     &&svc.contains("stopBackgroundAnimations")

@@ -1175,15 +1175,34 @@ public class OverlayService extends Service {
         }
         // Self-heal a stuck transition residue (alpha/transform
         // left at entrance state would make added window invisible).
-        if (!animate && broadcastAnim == null
-                && (broadcastText.getAlpha() < 1f
-                        || broadcastText.getScaleX() != 1f
-                        || broadcastText.getScaleY() != 1f
-                        || broadcastText.getRotationX() != 0f
-                        || broadcastText.getTranslationX() != 0f
-                        || broadcastText.getTranslationY() != 0f)) {
-            AnimFx.reset(broadcastText);
-            DebugLog.log("BROADCAST", "reset stuck transition residue");
+        // Animation=None must also cancel a still-running entrance
+        // animator: resetting without cancelling lets its next
+        // frame re-apply rotationX/alpha after the reset, and the
+        // old self-heal skipped entirely while broadcastAnim!=null.
+        boolean animNone = "None".equals(Broadcast.animation(store));
+        if (!animate && (broadcastAnim == null || animNone)) {
+            if (animNone && broadcastAnim != null) {
+                broadcastAnim.cancel(); broadcastAnim = null;
+            }
+            if (broadcastText.getAlpha() < 1f
+                    || broadcastText.getScaleX() != 1f
+                    || broadcastText.getScaleY() != 1f
+                    || broadcastText.getRotation() != 0f
+                    || broadcastText.getRotationX() != 0f
+                    || broadcastText.getRotationY() != 0f
+                    || broadcastText.getTranslationX() != 0f
+                    || broadcastText.getTranslationY() != 0f
+                    || (!broadcastManualRoll
+                        && broadcastText.getScrollX() != 0)
+                    || broadcastText.getVisibility() != View.VISIBLE) {
+                AnimFx.reset(broadcastText);
+                if (!broadcastManualRoll)
+                    broadcastText.scrollTo(0, 0);
+                broadcastText.setVisibility(View.VISIBLE);
+                broadcastText.invalidate();
+                DebugLog.log("BROADCAST",
+                        "reset stuck transition residue");
+            }
         }
         // Centre-group position (drag/burn-in aware, like the
         // centre labels); fixed slot, applied only on change.
@@ -1223,7 +1242,14 @@ public class OverlayService extends Service {
                 bcAppliedW = slotW; bcAppliedH = slotH;
                 bcAppliedAlpha = alpha; bcAppliedFlags = flags;
                 DebugLog.overlay("broadcast", "add",
-                        "x=" + x + " y=" + y + " w=" + slotW);
+                        "x=" + x + " y=" + y + " w=" + slotW
+                        + " h=" + slotH + " winAlpha=" + alpha
+                        + " viewAlpha=" + broadcastText.getAlpha()
+                        + " rotX=" + broadcastText.getRotationX()
+                        + " scrollX=" + broadcastText.getScrollX()
+                        + " vis=" + broadcastText.getVisibility()
+                        + " textLen="
+                        + broadcastText.getText().length());
             } catch (Exception e) {
                 DebugLog.error("broadcast addView", e);
                 return;
@@ -1264,17 +1290,35 @@ public class OverlayService extends Service {
         // gated by the background CPU policy elsewhere.
         if (!BackgroundCpu.broadcastAnimationAllowed(screenOn,
                 Broadcast.animation(store))) {
+            // Cancel first: a running entrance animator would
+            // otherwise re-apply its transform after this reset
+            // and leave the banner rotated/faded invisible.
+            if (broadcastAnim != null) {
+                broadcastAnim.cancel(); broadcastAnim = null;
+            }
             AnimFx.reset(broadcastText);
+            if (!broadcastManualRoll) broadcastText.scrollTo(0, 0);
+            broadcastText.setVisibility(View.VISIBLE);
+            broadcastText.invalidate();
             if (broadcastRolling) broadcastText.setSelected(true);
             DebugLog.log("BROADCAST",
-                    "animation off (screen off or None)");
+                    "animation off screenOn=" + screenOn
+                    + " setting=" + Broadcast.animation(store)
+                    + " viewAlpha=" + broadcastText.getAlpha()
+                    + " rotX=" + broadcastText.getRotationX()
+                    + " scrollX=" + broadcastText.getScrollX());
             return;
         }
         // Offline dish waves are the animation; a transition
         // transform would fight the span redraw.
         if (broadcastShownSig != null
-                && broadcastShownSig.startsWith("offline|"))
+                && broadcastShownSig.startsWith("offline|")) {
+            if (broadcastAnim != null) {
+                broadcastAnim.cancel(); broadcastAnim = null;
+                AnimFx.reset(broadcastText);
+            }
             return;
+        }
         String type = Broadcast.resolveAnimation(
                 Broadcast.animation(store),
                 new java.util.Random().nextInt());
@@ -1341,6 +1385,13 @@ public class OverlayService extends Service {
         }
         if (broadcastAnim != null) {
             broadcastAnim.cancel(); broadcastAnim = null;
+        }
+        // Explicit reset: cancel listeners do not fire for an
+        // animator that never started, and the same view is
+        // re-added on master ON -- it must come back settled.
+        if (broadcastText != null) {
+            AnimFx.reset(broadcastText);
+            broadcastText.scrollTo(0, 0);
         }
         if (broadcastAdded && broadcastText != null) {
             try { wm.removeView(broadcastText); }
