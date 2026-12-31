@@ -1358,7 +1358,7 @@ final class Broadcast {
         DebugLog.log("BROADCAST",
                 "conditions raw provider=openmeteo cond=\"code "
                 + (omCode == null ? "?" : omCode.intValue())
-                + " " + rainType(omCode, num(wx, "rain"),
+                + " " + conditionLabel(omCode, num(wx, "rain"),
                         num(wx, "precipitation"))
                 + "\" rainMm=" + num(wx, "rain") + " precipMm="
                 + num(wx, "precipitation") + " raining="
@@ -1489,6 +1489,25 @@ final class Broadcast {
     }
     /** Pure rain type from WMO weather_code, falling back to
      *  mm intensity when no code (owner v1.10.14). */
+    /** Pure raw-log label: rain type only when actually
+     *  raining / rain code; WMO 3 = Overcast, never "Raining". */
+    static String conditionLabel(Double code, Double rainMm,
+                                 Double precipMm) {
+        if (isRaining(code, rainMm, precipMm)
+                || (code != null && isRainCode(code.intValue())))
+            return rainType(code, rainMm, precipMm);
+        if (code != null) {
+            int c = code.intValue();
+            if (c == 0) return "Clear";
+            if (c == 1) return "Mainly clear";
+            if (c == 2) return "Partly cloudy";
+            if (c == 3) return "Overcast";
+            if (c == 45 || c == 48) return "Fog";
+            if (c >= 71 && c <= 77) return "Snow";
+            if (c == 85 || c == 86) return "Snow showers";
+        }
+        return "No rain";
+    }
     static String rainType(Double code, Double rainMm, Double precipMm) {
         if (code != null) {
             int c = code.intValue();
@@ -1511,7 +1530,7 @@ final class Broadcast {
         if (mm > 0 && mm < 2.5) return "Light rain";
         if (mm >= 2.5 && mm < 10) return "Moderate rain";
         if (mm >= 10) return "Heavy rain";
-        return "Raining";
+        return "No rain";
     }
     static boolean isRainText(String t) {
         if (t == null) return false;

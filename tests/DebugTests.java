@@ -3582,7 +3582,7 @@ public class DebugTests {
                     // MARQUEE on label windows).
                     !svc.contains("broadcastText.setSelected(true)")
                     &&!svc.contains("broadcastText.setMarqueeRepeatLimit")
-                    &&svc.contains("MANUAL bounded scroll")
+                    &&svc.contains("MANUAL bounded translationX roll")
                     &&svc.contains("Broadcast.slotWidthDp(store)")
                     &&main.contains("Banner width")
                     &&main.contains("LOCAL HOLIDAYS")
@@ -3820,9 +3820,9 @@ public class DebugTests {
                     &&BackgroundCpu.clampScrollX(523944,690)==690
                     &&BackgroundCpu.clampScrollX(-5,100)==0
                     &&BackgroundCpu.clampScrollX(50,100)==50
-                    &&svc.contains("scroll heal scrollX=")
-                    &&svc.contains("BackgroundCpu.scrollOutOfRange(")
-                    &&svc.contains("New item starts unscrolled"));
+                    &&svc.contains("\"scroll heal\" + broadcastDiag()")
+                    &&svc.contains("broadcastText.getScrollX() != 0")
+                    &&svc.contains("configureBroadcastText(rolling, slotW0, textPx)"));
                 ok("banner manual roll bounded fg+bg",
                     BackgroundCpu.marqueeFrameMs(true)==33
                     &&BackgroundCpu.marqueeFrameMs(false)==66
@@ -3830,6 +3830,46 @@ public class DebugTests {
                     &&BackgroundCpu.marqueeOffset(100000,690,1,30)<=690
                     &&svc.contains("clampScrollX(off, broadcastRollMaxPx)")
                     &&!svc.contains("manual ? null"));
+                ok("banner option B no VERY_WIDE",
+                    !svc.contains("broadcastText.setSingleLine(true)")
+                    &&!svc.contains("broadcastText.setSelected(true)")
+                    &&!svc.contains("broadcastText.setMarqueeRepeatLimit")
+                    &&svc.contains("broadcastText.setSingleLine(false)")
+                    &&svc.contains("broadcastText.setMaxLines(1)")
+                    &&svc.contains("broadcastText.setHorizontallyScrolling(false)"));
+                ok("banner option B clip container tx roll",
+                    svc.contains("private FrameLayout broadcastContainer")
+                    &&svc.contains("broadcastContainer.setClipChildren(true)")
+                    &&svc.contains("broadcastContainer.setClipToPadding(true)")
+                    &&svc.contains("wm.addView(broadcastContainer, p)")
+                    &&svc.contains("wm.updateViewLayout(broadcastContainer, p)")
+                    &&svc.contains("wm.removeView(broadcastContainer)")
+                    &&svc.contains("broadcastText.setTranslationX(-off)")
+                    &&BackgroundCpu.marqueeFrameMs(true)==33
+                    &&BackgroundCpu.marqueeFrameMs(false)==66);
+                ok("banner option B tx residue exempt manual roll",
+                    svc.contains("boolean txResidue = broadcastManualRoll")
+                    &&svc.contains("txNow < -broadcastRollMaxPx || txNow > 0f")
+                    &&svc.contains(": txNow != 0f;"));
+                ok("banner option B configure before setText",
+                    svc.indexOf("configureBroadcastText(rolling, slotW0, textPx)")
+                    <svc.indexOf("broadcastText.setText(item.text)")
+                    &&svc.indexOf("configureBroadcastText(rolling, slotW0, textPx)")
+                    <svc.indexOf("broadcastText.setText(sb)"));
+                ok("banner option B diagnostics",
+                    svc.contains("\" layoutW=\"")
+                    &&svc.contains("\" lineW=\"")
+                    &&svc.contains("\" lineLeft=\"")
+                    &&svc.contains("\" ellipsize=\"")
+                    &&svc.contains("\" tx=\"")
+                    &&svc.contains("\" rollMaxPx=\"")
+                    &&svc.contains("broadcastDiag()"));
+                ok("wmo code3 overcast not raining",
+                    Broadcast.conditionLabel(3.0,0.0,0.0).equals("Overcast")
+                    &&Broadcast.conditionLabel(0.0,0.0,0.0).equals("Clear")
+                    &&Broadcast.conditionLabel(2.0,0.0,0.0).equals("Partly cloudy")
+                    &&Broadcast.conditionLabel(61.0,0.0,0.0).equals("Light rain")
+                    &&!Broadcast.rainType(3.0,0.0,0.0).equals("Raining"));
                 ok("v1115 bg cpu wired",
                     svc.contains("BackgroundCpu.tickIntervalMs")
                     &&svc.contains("stopBackgroundAnimations")

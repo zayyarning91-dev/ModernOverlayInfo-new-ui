@@ -338,6 +338,9 @@ public class OverlayService extends Service {
             AnimFx.reset(broadcastText);
             // Manual roll only: never selected/native marquee.
             broadcastText.setSelected(false);
+            broadcastText.setSingleLine(false);
+            broadcastText.setMaxLines(1);
+            broadcastText.setHorizontallyScrolling(false);
             broadcastText.setEllipsize(broadcastRolling ? null
                     : android.text.TextUtils.TruncateAt.END);
         }
@@ -811,6 +814,7 @@ public class OverlayService extends Service {
     // width/height are fixed, so rotating items never move it or
     // any neighbour. Yields while the lyric centre label shows.
     private OutlineTextView broadcastText;
+    private FrameLayout broadcastContainer;
     private boolean broadcastAdded = false;
     private ValueAnimator broadcastAnim;
     private String broadcastStyleSig = null;
@@ -833,13 +837,18 @@ public class OverlayService extends Service {
                 broadcastManualRoll = false;
                 return;
             }
-            // Bounded manual roll only (no native marquee):
-            // any out-of-range scroll restarts from the start.
-            if (BackgroundCpu.scrollOutOfRange(
-                    broadcastText.getScrollX(),
-                    broadcastRollMaxPx)) {
-                broadcastRollFrame = 0;
+            // Option B: roll via translationX inside the
+            // clipping container; scrollX must stay 0 (a
+            // non-zero scrollX means VERY_WIDE crept back).
+            if (broadcastText.getScrollX() != 0) {
+                DebugLog.log("BROADCAST", "scroll heal"
+                        + broadcastDiag());
                 broadcastText.scrollTo(0, 0);
+            }
+            float tx = broadcastText.getTranslationX();
+            if (tx > 0f || tx < -broadcastRollMaxPx) {
+                broadcastRollFrame = 0;
+                broadcastText.setTranslationX(0f);
             }
             broadcastRollFrame++;
             boolean fg = appForeground();
@@ -851,8 +860,8 @@ public class OverlayService extends Service {
             int off = BackgroundCpu.marqueeOffset(
                     broadcastRollFrame, broadcastRollMaxPx, step, pause);
             off = BackgroundCpu.clampScrollX(off, broadcastRollMaxPx);
-            if (broadcastText.getScrollX() != off)
-                broadcastText.scrollTo(off, 0);
+            if (broadcastText.getTranslationX() != -off)
+                broadcastText.setTranslationX(-off);
             handler.postDelayed(this,
                     BackgroundCpu.marqueeFrameMs(fg));
         }
@@ -860,9 +869,70 @@ public class OverlayService extends Service {
     private void stopBroadcastMarquee() {
         broadcastManualRoll = false;
         handler.removeCallbacks(broadcastMarqueeStep);
-        if (broadcastText != null
-                && broadcastText.getScrollX() != 0)
+        if (broadcastText != null) {
+            broadcastText.setTranslationX(0f);
+            if (broadcastText.getScrollX() != 0)
+                broadcastText.scrollTo(0, 0);
+        }
+    }
+    /** One-line banner diagnostics for add/heal logs. */
+    private String broadcastDiag() {
+        if (broadcastText == null) return " scrollX=-1 tx=0"
+                + " rolling=" + broadcastRolling
+                + " rollMaxPx=" + broadcastRollMaxPx
+                + " ellipsize=null selected=false"
+                + " layoutW=-1 lineW=-1 lineLeft=-1";
+        android.text.Layout layout = broadcastText.getLayout();
+        return " scrollX=" + broadcastText.getScrollX()
+                + " tx=" + broadcastText.getTranslationX()
+                + " rolling=" + broadcastRolling
+                + " rollMaxPx=" + broadcastRollMaxPx
+                + " ellipsize=" + broadcastText.getEllipsize()
+                + " selected=" + broadcastText.isSelected()
+                + " layoutW=" + (layout == null ? -1
+                        : layout.getWidth())
+                + " lineW=" + (layout == null
+                        || layout.getLineCount() == 0 ? -1
+                        : layout.getLineWidth(0))
+                + " lineLeft=" + (layout == null
+                        || layout.getLineCount() == 0 ? -1
+                        : layout.getLineLeft(0));
+    }
+    /** Option B configure BEFORE setText: never singleLine
+     *  (it enables horizontallyScrolling -> VERY_WIDE
+     *  1048576px layout centred at scrollX~523944, the
+     *  proven invisible-banner cause). Bounded width +
+     *  translationX roll inside the clipping container. */
+    private void configureBroadcastText(boolean rolling,
+                                        int slotW,
+                                        float textPx) {
+        broadcastText.setSingleLine(false);
+        broadcastText.setMaxLines(1);
+        broadcastText.setHorizontallyScrolling(false);
+        broadcastText.setSelected(false);
+        broadcastText.setBackgroundColor(Color.TRANSPARENT);
+        if (broadcastText.getScrollX() != 0)
             broadcastText.scrollTo(0, 0);
+        broadcastText.setTranslationX(0f);
+        if (rolling) {
+            int w = Math.max(slotW, (int) Math.ceil(textPx)
+                    + broadcastText.getPaddingLeft()
+                    + broadcastText.getPaddingRight());
+            broadcastText.setLayoutParams(
+                    new FrameLayout.LayoutParams(w,
+                            FrameLayout.LayoutParams.MATCH_PARENT));
+            broadcastText.setGravity(
+                    Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            broadcastText.setEllipsize(null);
+        } else {
+            broadcastText.setLayoutParams(
+                    new FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT));
+            broadcastText.setGravity(Gravity.CENTER);
+            broadcastText.setEllipsize(
+                    android.text.TextUtils.TruncateAt.END);
+        }
     }
     private void startBroadcastMarquee(int maxPx) {
         if (broadcastText == null) return;
@@ -871,6 +941,7 @@ public class OverlayService extends Service {
         if (broadcastManualRoll) return; // already stepping
         broadcastManualRoll = true;
         broadcastRollFrame = 0;
+        broadcastText.setTranslationX(0f);
         handler.removeCallbacks(broadcastMarqueeStep);
         handler.postDelayed(broadcastMarqueeStep,
                 BackgroundCpu.marqueeFrameMs(appForeground()));
@@ -1050,14 +1121,29 @@ public class OverlayService extends Service {
         Store.Mode m = store.currentMode();
         if (broadcastText == null) {
             broadcastText = new OutlineTextView(this, true);
-            broadcastText.setSingleLine(true);
+            // Option B: NEVER setSingleLine(true) here -- it
+            // enables horizontallyScrolling and Android builds
+            // a VERY_WIDE (1048576px) layout centred at
+            // scrollX~523944 (proven invisible banner).
+            broadcastText.setSingleLine(false);
+            broadcastText.setMaxLines(1);
+            broadcastText.setHorizontallyScrolling(false);
+            broadcastText.setSelected(false);
             broadcastText.setEllipsize(
                     android.text.TextUtils.TruncateAt.END);
             broadcastText.setGravity(Gravity.CENTER);
             broadcastText.setBackgroundColor(Color.TRANSPARENT);
             broadcastText.setCameraDistance(6000f
                     * getResources().getDisplayMetrics().density);
-            broadcastText.setOnClickListener(v -> {
+            broadcastContainer = new FrameLayout(this);
+            broadcastContainer.setClipChildren(true);
+            broadcastContainer.setClipToPadding(true);
+            broadcastContainer.setBackgroundColor(Color.TRANSPARENT);
+            broadcastContainer.addView(broadcastText,
+                    new FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT));
+            broadcastContainer.setOnClickListener(v -> {
                 Broadcast.Item cur = broadcastItems.isEmpty() ? null
                         : broadcastItems.get(Math.min(broadcastIndex,
                                 broadcastItems.size() - 1));
@@ -1086,7 +1172,7 @@ public class OverlayService extends Service {
                     DebugLog.error("broadcast tap", e);
                 }
             });
-            broadcastText.setContentDescription("Broadcast Feed");
+            broadcastContainer.setContentDescription("Broadcast Feed");
         }
         // Centre-group style, restyled only when it actually
         // changed (per-tick restyle would flash the status bar).
@@ -1108,19 +1194,37 @@ public class OverlayService extends Service {
             // headline change (?? flash, owner v1.10.8).
             broadcastText.warmGlyphs(Broadcast.EMOJI_WARM);
         }
+        // Measure BEFORE setText so configure (gravity/
+        // ellipsize/layout width) always precedes the text.
+        int slotW0 = broadcastSlotWidthPx();
+        float textPx = "offline".equals(item.kind)
+                ? Theme.dp(this, Broadcast.offlineIconDp(store))
+                : broadcastText.getPaint().measureText(item.text);
+        // MANUAL bounded translationX roll fg AND bg
+        // (33ms fg / 66ms bg) inside the clipping container.
+        boolean rolling = Broadcast.needsRolling(textPx, slotW0);
         String shownSig = item.kind + "|" + item.text + "|"
                 + ("offline".equals(item.kind)
                         ? Broadcast.offlineIconDp(store) : 0);
-        if (!shownSig.equals(broadcastShownSig)) {
-            broadcastShownSig = shownSig;
-            // New item starts unscrolled. Broadcast never
-            // uses native marquee/selected (v1.1.6 log: it
-            // kept re-applying scrollX=523944 despite
-            // deselect/scrollTo(0)); manual roll only.
-            broadcastText.setSelected(false);
-            if (broadcastText.getScrollX() != 0)
-                broadcastText.scrollTo(0, 0);
+        boolean itemChanged = !shownSig.equals(broadcastShownSig);
+        boolean stateChanged = rolling != broadcastRolling
+                || rolling != broadcastManualRoll
+                || !item.text.equals(broadcastRollingText);
+        // Configure only on real item/state flip: during an
+        // entrance animation manualRoll is false, and
+        // reconfiguring every tick would reset the
+        // animator's translationX mid-flight.
+        boolean configureNeeded = itemChanged
+                || rolling != broadcastRolling
+                || !item.text.equals(broadcastRollingText);
+        if (configureNeeded) {
+            broadcastRolling = rolling;
+            broadcastRollingText = item.text;
             broadcastRollFrame = 0;
+            configureBroadcastText(rolling, slotW0, textPx);
+        }
+        if (itemChanged) {
+            broadcastShownSig = shownSig;
             if ("offline".equals(item.kind)) {
                 // Owner v1.10.14: ONLY the animated dish icon,
                 // no text. Size from the Offline icon size
@@ -1142,42 +1246,7 @@ public class OverlayService extends Service {
             }
             DebugLog.overlay("broadcast", "text", item.kind);
         }
-        // v1.10.4: EVERY long item rolls in full INSIDE the
-        // fixed slot (news, combined conditions, calendar...),
-        // neighbours pixel-still. Only touch ellipsize/selected
-        // on an actual rolling-state/text change: re-setting
-        // them every tick restarted the marquee (never rolled).
-        int slotW0 = broadcastSlotWidthPx();
-        float textPx = "offline".equals(item.kind)
-                ? Theme.dp(this, Broadcast.offlineIconDp(store))
-                : broadcastText.getPaint().measureText(
-                        broadcastText.getText().toString());
-        // Rolling: MANUAL bounded scroll in foreground AND
-        // background (33ms fg / 66ms bg). Native TextView
-        // marquee is removed entirely for broadcast: on this
-        // device it kept running and re-applied
-        // scrollX=523944 after every deselect/scrollTo(0)
-        // heal (v1.1.6 log), leaving the banner invisible.
-        boolean rolling = Broadcast.needsRolling(textPx, slotW0);
-        if (rolling != broadcastRolling
-                || rolling != broadcastManualRoll
-                || !item.text.equals(broadcastRollingText)) {
-            boolean textChanged =
-                    !item.text.equals(broadcastRollingText);
-            broadcastRolling = rolling;
-            broadcastRollingText = item.text;
-            if (textChanged) {
-                broadcastRollFrame = 0;
-                if (broadcastText.getScrollX() != 0)
-                    broadcastText.scrollTo(0, 0);
-            }
-            // Never MARQUEE, never selected.
-            broadcastText.setSelected(false);
-            broadcastText.setEllipsize(rolling ? null
-                    : android.text.TextUtils.TruncateAt.END);
-            broadcastText.setGravity(rolling
-                    ? Gravity.LEFT | Gravity.CENTER_VERTICAL
-                    : Gravity.CENTER);
+        if (itemChanged || stateChanged) {
             if (rolling) {
                 // Entrance animation owns the view first;
                 // its end listener starts the manual roll.
@@ -1191,11 +1260,21 @@ public class OverlayService extends Service {
             }
         } else if (rolling) {
             // Slot/text size may have changed without a state
-            // flip; keep the loop's travel distance current.
+            // flip; keep travel + bounded width current
+            // without resetting the live translationX.
             broadcastRollMaxPx = Math.max(0,
                     (int) Math.ceil(textPx) - slotW0
                     + broadcastText.getPaddingLeft()
                     + broadcastText.getPaddingRight());
+            int w = Math.max(slotW0, (int) Math.ceil(textPx)
+                    + broadcastText.getPaddingLeft()
+                    + broadcastText.getPaddingRight());
+            android.view.ViewGroup.LayoutParams lp =
+                    broadcastText.getLayoutParams();
+            if (lp != null && lp.width != w) {
+                lp.width = w;
+                broadcastText.setLayoutParams(lp);
+            }
         }
         // Self-heal a stuck transition residue (alpha/transform
         // left at entrance state would make added window invisible).
@@ -1208,37 +1287,36 @@ public class OverlayService extends Service {
             if (animNone && broadcastAnim != null) {
                 broadcastAnim.cancel(); broadcastAnim = null;
             }
-            // Scroll self-heal: cap is the manual-roll travel
-            // when rolling, else 0. No native marquee exists
-            // to re-scroll it (removed above); deselect +
-            // ellipsize guard keep it that way even if some
-            // other path touched the view.
-            int maxScroll = broadcastRolling
-                    ? Math.max(0, (int) Math.ceil(textPx) - slotW0
-                        + broadcastText.getPaddingLeft()
-                        + broadcastText.getPaddingRight())
-                    : 0;
-            if (BackgroundCpu.scrollOutOfRange(
-                    broadcastText.getScrollX(), maxScroll)) {
+            // scrollX must ALWAYS be 0 (Option B); any
+            // non-zero means VERY_WIDE crept back.
+            if (broadcastText.getScrollX() != 0) {
                 DebugLog.log("BROADCAST",
-                        "scroll heal scrollX="
-                        + broadcastText.getScrollX()
-                        + " maxScroll=" + maxScroll
-                        + " rolling=" + broadcastRolling);
+                        "scroll heal" + broadcastDiag());
                 broadcastText.setSelected(false);
+                broadcastText.setSingleLine(false);
+                broadcastText.setMaxLines(1);
+                broadcastText.setHorizontallyScrolling(false);
                 broadcastText.setEllipsize(broadcastRolling ? null
                         : android.text.TextUtils.TruncateAt.END);
                 broadcastRollFrame = 0;
                 broadcastText.scrollTo(0, 0);
+                broadcastText.setTranslationX(0f);
                 broadcastText.invalidate();
             }
+            // Manual-roll translationX in
+            // [-broadcastRollMaxPx, 0] is healthy, not
+            // residue; anything else is stuck entrance state.
+            float txNow = broadcastText.getTranslationX();
+            boolean txResidue = broadcastManualRoll
+                    ? (txNow < -broadcastRollMaxPx || txNow > 0f)
+                    : txNow != 0f;
             boolean residue = broadcastText.getAlpha() < 1f
                     || broadcastText.getScaleX() != 1f
                     || broadcastText.getScaleY() != 1f
                     || broadcastText.getRotation() != 0f
                     || broadcastText.getRotationX() != 0f
                     || broadcastText.getRotationY() != 0f
-                    || broadcastText.getTranslationX() != 0f
+                    || txResidue
                     || broadcastText.getTranslationY() != 0f
                     || broadcastText.getVisibility() != View.VISIBLE;
             if (residue) {
@@ -1251,11 +1329,11 @@ public class OverlayService extends Service {
                         + " rotY=" + broadcastText.getRotationY()
                         + " tx=" + broadcastText.getTranslationX()
                         + " ty=" + broadcastText.getTranslationY()
-                        + " scrollX=" + broadcastText.getScrollX()
                         + " vis=" + broadcastText.getVisibility()
                         + " layer=" + broadcastText.getLayerType()
                         + " color=#" + Integer.toHexString(
-                            broadcastText.getCurrentTextColor()));
+                            broadcastText.getCurrentTextColor())
+                        + broadcastDiag());
                 discardBroadcastView();
                 showBroadcastItem(false);
                 return;
@@ -1293,7 +1371,7 @@ public class OverlayService extends Service {
             p.x = x; p.y = y; p.alpha = alpha;
             applyCutoutMode(p);
             try {
-                wm.addView(broadcastText, p);
+                wm.addView(broadcastContainer, p);
                 broadcastAdded = true;
                 bcAppliedX = x; bcAppliedY = y;
                 bcAppliedW = slotW; bcAppliedH = slotH;
@@ -1303,7 +1381,6 @@ public class OverlayService extends Service {
                         + " h=" + slotH + " winAlpha=" + alpha
                         + " viewAlpha=" + broadcastText.getAlpha()
                         + " rotX=" + broadcastText.getRotationX()
-                        + " scrollX=" + broadcastText.getScrollX()
                         + " vis=" + broadcastText.getVisibility()
                         + " textLen="
                         + broadcastText.getText().length()
@@ -1311,7 +1388,8 @@ public class OverlayService extends Service {
                             broadcastText.getCurrentTextColor())
                         + " textSizePx=" + broadcastText.getTextSize()
                         + " gravity=" + broadcastText.getGravity()
-                        + " layer=" + broadcastText.getLayerType());
+                        + " layer=" + broadcastText.getLayerType()
+                        + broadcastDiag());
             } catch (Exception e) {
                 DebugLog.error("broadcast addView", e);
                 return;
@@ -1320,11 +1398,11 @@ public class OverlayService extends Service {
                 || bcAppliedW != slotW || bcAppliedH != slotH
                 || bcAppliedAlpha != alpha || bcAppliedFlags != flags) {
             WindowManager.LayoutParams p = (WindowManager.LayoutParams)
-                    broadcastText.getLayoutParams();
+                    broadcastContainer.getLayoutParams();
             p.width = slotW; p.height = slotH;
             p.x = x; p.y = y; p.alpha = alpha; p.flags = flags;
             try {
-                wm.updateViewLayout(broadcastText, p);
+                wm.updateViewLayout(broadcastContainer, p);
                 bcAppliedX = x; bcAppliedY = y;
                 bcAppliedW = slotW; bcAppliedH = slotH;
                 bcAppliedAlpha = alpha; bcAppliedFlags = flags;
@@ -1333,6 +1411,7 @@ public class OverlayService extends Service {
                 return;
             }
         } // else pixel-still: do not touch the window
+        broadcastContainer.setVisibility(View.VISIBLE);
         broadcastText.setVisibility(View.VISIBLE);
         if (animate) animateBroadcastIn();
     }
@@ -1341,7 +1420,8 @@ public class OverlayService extends Service {
     static boolean previewBroadcastAnimation() {
         OverlayService s = instance;
         if (s == null || s.destroyed || !s.broadcastAdded
-                || s.broadcastText == null) return false;
+                || s.broadcastText == null
+                || s.broadcastContainer == null) return false;
         s.animateBroadcastIn();
         return true;
     }
@@ -1363,6 +1443,7 @@ public class OverlayService extends Service {
             // when the manual background roll will run.
             broadcastRollFrame = 0;
             broadcastText.scrollTo(0, 0);
+            broadcastText.setTranslationX(0f);
             broadcastText.setVisibility(View.VISIBLE);
             broadcastText.invalidate();
             broadcastText.setSelected(false); // manual roll only
@@ -1373,7 +1454,7 @@ public class OverlayService extends Service {
                     + " setting=" + Broadcast.animation(store)
                     + " viewAlpha=" + broadcastText.getAlpha()
                     + " rotX=" + broadcastText.getRotationX()
-                    + " scrollX=" + broadcastText.getScrollX());
+                    + broadcastDiag());
             return;
         }
         // Offline dish waves are the animation; a transition
@@ -1454,12 +1535,13 @@ public class OverlayService extends Service {
         if (broadcastAnim != null) {
             broadcastAnim.cancel(); broadcastAnim = null;
         }
-        if (broadcastAdded && broadcastText != null) {
-            try { wm.removeView(broadcastText); }
+        if (broadcastAdded && broadcastContainer != null) {
+            try { wm.removeView(broadcastContainer); }
             catch (Exception ignored) {}
         }
         broadcastAdded = false;
         broadcastText = null;
+        broadcastContainer = null;
         broadcastStyleSig = null;
         broadcastShownSig = null;
         broadcastRolling = false;
@@ -1475,6 +1557,9 @@ public class OverlayService extends Service {
         broadcastRolling = false; broadcastRollingText = null;
         if (broadcastText != null) {
             broadcastText.setSelected(false); // manual roll only
+            broadcastText.setSingleLine(false);
+            broadcastText.setMaxLines(1);
+            broadcastText.setHorizontallyScrolling(false);
             broadcastText.setEllipsize(
                     android.text.TextUtils.TruncateAt.END);
             broadcastText.setLayerType(View.LAYER_TYPE_NONE, null);
@@ -1488,15 +1573,17 @@ public class OverlayService extends Service {
         if (broadcastText != null) {
             AnimFx.reset(broadcastText);
             broadcastText.scrollTo(0, 0);
+            broadcastText.setTranslationX(0f);
         }
-        if (broadcastAdded && broadcastText != null) {
-            try { wm.removeView(broadcastText); }
+        if (broadcastAdded && broadcastContainer != null) {
+            try { wm.removeView(broadcastContainer); }
             catch (Exception ignored) {}
             broadcastAdded = false;
             bcAppliedX = Integer.MIN_VALUE;
         }
         // Fresh view on next show (see discardBroadcastView).
         broadcastText = null;
+        broadcastContainer = null;
         broadcastStyleSig = null;
     }
     private void removeWindow(LabelWindow w) {
