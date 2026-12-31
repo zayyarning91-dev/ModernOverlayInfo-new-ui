@@ -3284,6 +3284,38 @@ public class DebugTests {
             cal.clear(); cal.set(2026,7,30,12,0);
             eq("bc malaysia fixed not before",
                 Broadcast.malaysiaFixedToday(cal.getTimeInMillis()),"");
+            // Holiday text short (owner 2027-01-01): no trailing
+            // Today, global+regional same = global only,
+            // regional-only labelled "(regional)".
+            cal.clear(); cal.set(2027,0,1,12,0);
+            eq("bc global holiday no today",
+                Broadcast.todayWorldObservances(cal.getTimeInMillis()),
+                Arrays.asList("New Year's Day"));
+            eq("bc regional same as global dropped",
+                Broadcast.regionalHolidayTexts(
+                    Arrays.asList("New Year's Day"),
+                    Arrays.asList("New Year's Day")),
+                Arrays.asList());
+            eq("bc regional christmas variant dropped",
+                Broadcast.regionalHolidayTexts(
+                    Arrays.asList("Christmas Day"),
+                    Arrays.asList("Christmas")),
+                Arrays.asList());
+            eq("bc regional only labelled",
+                Broadcast.regionalHolidayTexts(
+                    Arrays.asList("New Year's Day"),
+                    Arrays.asList("Merdeka Day")),
+                Arrays.asList("Merdeka Day (regional)"));
+            eq("bc regional no global labelled no today",
+                Broadcast.regionalHolidayTexts(
+                    Arrays.asList(),
+                    Arrays.asList("Thaipusam \u00B7 Today",
+                        "Thaipusam")),
+                Arrays.asList("Thaipusam (regional)"));
+            cal.clear(); cal.set(2026,7,31,12,0);
+            eq("bc malaysia fixed no today no my",
+                Broadcast.malaysiaFixedToday(cal.getTimeInMillis()),
+                "Merdeka Day");
             // Custom count days.
             cal.clear(); cal.set(2026,11,28,12,0);
             eq("bc countday future",Broadcast.countDayText(

@@ -1043,12 +1043,18 @@ final class Broadcast {
         if (!masterOn(s)) return out;
         long now = System.currentTimeMillis();
         // Holidays show ONLY on the day itself (owner v1.10.3).
-        if (contentOn(s, "world"))
-            for (String t : todayWorldObservances(now))
-                out.add(new Item("world", t, ""));
-        if (contentOn(s, "malaysia"))
-            for (String t : todayLocalHolidays(s, now))
-                out.add(new Item("local", t, ""));
+        // Same global + regional holiday: global only. A
+        // regional-only holiday is labelled "(regional)".
+        // No trailing "Today" (owner 2027-01-01: too long).
+        List<String> globalHolidays = contentOn(s, "world")
+                ? todayWorldObservances(now) : new ArrayList<>();
+        List<String> regionalHolidays = contentOn(s, "malaysia")
+                ? todayLocalHolidays(s, now) : new ArrayList<>();
+        for (String t : globalHolidays)
+            out.add(new Item("world", t, ""));
+        for (String t : regionalHolidayTexts(globalHolidays,
+                regionalHolidays))
+            out.add(new Item("local", t, ""));
         if (contentOn(s, "countday"))
             for (CountDay c : countDays(s))
                 out.add(new Item("countday", countDayText(c, now), ""));
@@ -1625,6 +1631,51 @@ final class Broadcast {
             {12, 5, "International Volunteer Day"},
             {12, 10, "Human Rights Day"}, {12, 25, "Christmas Day"},
             {12, 26, "Boxing Day"}, {12, 31, "New Year's Eve"}};
+    /** Regional holidays to show beside the global ones:
+     *  a regional holiday that is the same as a shown global
+     *  one is dropped (global only); a regional-only one is
+     *  labelled "(regional)". No trailing "Today". Pure. */
+    static List<String> regionalHolidayTexts(
+            List<String> global, List<String> regional) {
+        Set<String> globalKeys = new LinkedHashSet<>();
+        if (global != null)
+            for (String t : global) globalKeys.add(holidayKey(t));
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        if (regional != null) for (String t : regional) {
+            String name = stripHolidaySuffix(t);
+            if (name.isEmpty()) continue;
+            String key = holidayKey(name);
+            if (globalKeys.contains(key) || !seen.add(key))
+                continue;
+            out.add(name + " (regional)");
+        }
+        return out;
+    }
+    /** Holiday name without trailing "· Today" / "(regional)"
+     *  / "(MY)" decorations. Pure. */
+    static String stripHolidaySuffix(String t) {
+        if (t == null) return "";
+        String name = t.trim();
+        name = name.replaceAll(
+                "(?i)\\s*[\\u00B7\\-]\\s*Today\\s*$", "");
+        name = name.replaceAll(
+                "(?i)\\s*\\((regional|MY)\\)\\s*$", "");
+        return name.trim();
+    }
+    /** Comparison key so the same holiday from the global
+     *  and regional sources matches despite case, punctuation
+     *  or a trailing "Day" ("Christmas" = "Christmas Day",
+     *  "New Year" = "New Year's Day", Labor = Labour). Pure. */
+    static String holidayKey(String t) {
+        String k = stripHolidaySuffix(t).toLowerCase(Locale.US)
+                .replace("labor", "labour")
+                .replaceAll("'s\\b", "")
+                .replaceAll("[^a-z0-9]+", " ").trim();
+        if (k.endsWith(" day"))
+            k = k.substring(0, k.length() - 4).trim();
+        return k;
+    }
     static List<String> todayWorldObservances(long nowMs) {
         Calendar now = Calendar.getInstance();
         now.setTimeInMillis(nowMs);
@@ -1633,7 +1684,7 @@ final class Broadcast {
         List<String> out = new ArrayList<>();
         for (Object[] w : WORLD)
             if ((Integer) w[0] == mo && (Integer) w[1] == d)
-                out.add(w[2] + " \u00B7 Today");
+                out.add((String) w[2]);
         // Computed commemorative days, day itself only:
         // Mother's Day 2nd Sunday of May, Father's Day 3rd
         // Sunday of June, Grandparents Day Sunday after the
@@ -1641,17 +1692,17 @@ final class Broadcast {
         // Friday of October.
         int dow = now.get(Calendar.DAY_OF_WEEK);
         if (mo == 5 && dow == Calendar.SUNDAY && d >= 8 && d <= 14)
-            out.add("Mother's Day \u00B7 Today");
+            out.add("Mother's Day");
         if (mo == 6 && dow == Calendar.SUNDAY && d >= 15 && d <= 21)
-            out.add("Father's Day \u00B7 Today");
+            out.add("Father's Day");
         if (mo == 9 && dow == Calendar.SUNDAY && d >= 7 && d <= 13) {
             // Sunday after first Monday: first Monday is day
             // 1..7, so that Sunday is day 7..13 and the Monday
             // before it (d-6) is in 1..7.
-            out.add("Grandparents Day \u00B7 Today");
+            out.add("Grandparents Day");
         }
         if (mo == 10 && dow == Calendar.FRIDAY && d <= 7)
-            out.add("World Smile Day \u00B7 Today");
+            out.add("World Smile Day");
         return out;
     }
     /** Cache identity: country + year. State is a local filter,
@@ -1683,7 +1734,7 @@ final class Broadcast {
                 boolean mine = !sub.isEmpty()
                         && ("," + parts[2] + ",").contains("," + sub + ",");
                 if (national || mine)
-                    out.add(parts[1] + " \u00B7 Today");
+                    out.add(parts[1].trim());
             }
             return out;
         }
@@ -1714,7 +1765,7 @@ final class Broadcast {
         for (Object[] w : fixed)
             if ((Integer) w[0] == now.get(Calendar.MONTH) + 1
                     && (Integer) w[1] == now.get(Calendar.DAY_OF_MONTH))
-                return w[2] + " (MY) \u00B7 Today";
+                return (String) w[2];
         return "";
     }
     /** Fetch the full year (this year + next, once) and return
