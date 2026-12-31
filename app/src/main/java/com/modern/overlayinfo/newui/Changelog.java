@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 12. */
-    static final String CURRENT_VERSION = "1.1.10-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 13. */
+    static final String CURRENT_VERSION = "1.1.11-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Holiday banner duplicate tags fixed: feed names like New Year's Day (regional holiday) are cleaned, so a holiday that is both national/global and regional shows only once with no suffix, and a regional-only holiday shows (regional) exactly once - never (regional holiday) (regional)",
+            "v1.1.11-beta, versionCode 13; APK name ends with -new-ui"),
+        new Entry("v1.1.10-beta",
             "Holiday banner text is shorter: when the same holiday is both global and regional only the global one shows (no duplicate), a regional-only holiday is labelled (regional) after its name, and the trailing Today is removed",
             "v1.1.10-beta, versionCode 12; APK name ends with -new-ui"),
         new Entry("v1.1.9-beta",
