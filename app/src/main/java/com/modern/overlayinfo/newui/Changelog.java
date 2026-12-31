@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 11. */
-    static final String CURRENT_VERSION = "1.1.9-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 12. */
+    static final String CURRENT_VERSION = "1.1.10-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Holiday banner text is shorter: when the same holiday is both global and regional only the global one shows (no duplicate), a regional-only holiday is labelled (regional) after its name, and the trailing Today is removed",
+            "v1.1.10-beta, versionCode 12; APK name ends with -new-ui"),
+        new Entry("v1.1.9-beta",
             "Broadcast banner polish after the Option B fix: when the banner width shrinks while a long item is rolling, the roll offset is clamped immediately so the banner is no longer falsely discarded as stuck; non-rolling items no longer carry a stale roll distance in the debug log",
             "v1.1.9-beta, versionCode 11; APK name ends with -new-ui"),
         new Entry("v1.1.8-beta",
