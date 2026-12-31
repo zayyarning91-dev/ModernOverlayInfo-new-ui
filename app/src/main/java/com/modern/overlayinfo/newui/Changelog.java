@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 8. */
-    static final String CURRENT_VERSION = "1.1.6-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 9. */
+    static final String CURRENT_VERSION = "1.1.7-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Broadcast banner: native TextView marquee removed entirely -- it kept scrolling the banner text far off-screen (scrollX 523944) and overrode every reset, so the banner stayed invisible. Long banner items now roll with a manual bounded roll only (foreground smooth, background 15fps), clamped within the slot, and animation None shows static text",
+            "v1.1.7-beta, versionCode 9; APK name ends with -new-ui"),
+        new Entry("v1.1.6-beta",
             "Broadcast banner invisible root cause found: a stale native marquee kept scrolling the banner text far off-screen (scrollX reached 523944 in a 690px slot). Scroll is now reset on every item change and when animation is None, the manual roll wraps within range, and the tick self-heal resets any out-of-range scroll instead of discarding the view",
             "v1.1.6-beta, versionCode 8; APK name ends with -new-ui"),
         new Entry("v1.1.5-beta",
