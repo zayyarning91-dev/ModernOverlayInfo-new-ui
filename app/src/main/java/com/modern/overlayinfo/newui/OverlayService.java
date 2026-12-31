@@ -1814,7 +1814,9 @@ public class OverlayService extends Service {
                 ? 2 : 1; // chunking: marquee never hides translation
         int pad = Math.round(4 * getResources()
                 .getDisplayMetrics().density);
-        return Math.round(px * 1.35f * lines) + pad;
+        int gapPx = lines == 2 ? Theme.dp(this, TextFx.lyricRowGapDp(
+                store.getInt("lyrics_row_gap_dp", 0))) : 0;
+        return Math.round(px * 1.35f * lines) + pad + gapPx;
     }
     /** Apply the selected lyric animation transform inside the
      *  fixed slot (span effects are in Lyrics.currentRich). */
@@ -1868,14 +1870,15 @@ public class OverlayService extends Service {
         // Lyrics: two dedicated single-line rows (main + translation),
         // timed chunks instead of wrap/marquee hiding translation.
         if ("lyrics".equals(w.id)) {
-            // Lyric-only text shadow + backdrop (own switches,
-            // independent of the mode outline/shadow for labels).
-            boolean lyrShadow = store.getBool(
-                    "lyrics_text_shadow", true);
-            int lyrShadowStrength = Math.max(m.shadowStrength, 85);
+            // ONE combined shadow+backdrop control for BOTH rows
+            // (lyric + translation), independent of mode label fx.
+            boolean lyrFx = store.lyricsShadowBackdrop();
+            int lyrShadowStrength = TextFx.shadowAmount(
+                    store.getInt("lyrics_shadow_amount_pct", 85));
+            boolean lyrShadow = lyrFx && lyrShadowStrength > 0;
             w.tv.setFx(m.outlineOn, m.outlineStrength,
                     lyrShadow, lyrShadowStrength);
-            if (store.getBool("lyrics_backdrop", true)) {
+            if (lyrFx) {
                 GradientDrawable bg = new GradientDrawable();
                 bg.setShape(GradientDrawable.RECTANGLE);
                 bg.setCornerRadius(Theme.dp(this, 10));
@@ -1907,8 +1910,12 @@ public class OverlayService extends Service {
                 w.tv2.setMaxWidth(fixedW); w.tv2.setMinWidth(fixedW);
                 w.tv2.setWidth(fixedW);
                 w.tv2.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                w.tv2.setLayoutParams(new LinearLayout.LayoutParams(fixedW,
-                        ViewGroup.LayoutParams.WRAP_CONTENT));
+                LinearLayout.LayoutParams transLp =
+                        new LinearLayout.LayoutParams(fixedW,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                transLp.topMargin = Theme.dp(this, TextFx.lyricRowGapDp(
+                        store.getInt("lyrics_row_gap_dp", 0)));
+                w.tv2.setLayoutParams(transLp);
                 boolean showTrans = LyricChunking.translationRowVisible(
                         store.getBool("lyrics_translation", false)
                         && store.getBool("lyrics_trans_second_line", true),
@@ -2274,9 +2281,10 @@ public class OverlayService extends Service {
                 + "|" + Lyrics.textAnim(store)
                 + "|" + store.getBool("lyrics_translation", false)
                 + "|" + store.getBool("lyrics_trans_second_line", true)
-                + "|" + store.getBool("lyrics_text_shadow", true)
-                + "|" + store.getBool("lyrics_backdrop", true)
+                + "|" + store.lyricsShadowBackdrop()
+                + "|" + store.getInt("lyrics_shadow_amount_pct", 85)
                 + "|" + store.getInt("lyrics_backdrop_alpha_pct", 45)
+                + "|" + store.getInt("lyrics_row_gap_dp", 0)
                 + "|" + store.lyricsMainColor()
                 + "|" + store.lyricsTransColor()
                 + "|" + m.textSize + "|" + m.spacing

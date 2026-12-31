@@ -844,29 +844,47 @@ final class SettingsScreen implements GameApps.Host {
 
     // ================= alerts =================
 
-    /** Alerts: active-count pill, 80% + Fully-charged cards
-     *  (master + Notify/Sound/Vibrate/Flash chips), alert sound
+    /** Alerts collapsed to ONE line: "Charging alerts - N active >".
+     *  Tap expands in place to the 80% + Fully-charged cards
+     *  (master + Notify/Sound/Vibrate/Flash chips) and alert sound
      *  with preview. Same keys/defaults as before. */
     private void buildAlerts(LinearLayout page) {
-        page.addView(sectionHead(R.string.settings_section_alerts));
+        LinearLayout detail = Theme.col(ctx);
+        detail.setVisibility(View.GONE);
         LinearLayout head = Theme.row(ctx);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(Theme.text(ctx, str(R.string.settings_charging_alerts),
-                17, Theme.TEXT, true), Theme.lpW(ctx, 1));
-        final TextView activePill = Theme.text(ctx, "", 12,
-                Theme.ACCENT_DIS, true);
-        activePill.setBackground(Theme.panel(ctx, Theme.PANEL2, 999, 0));
-        activePill.setPadding(Theme.dp(ctx, 10), Theme.dp(ctx, 5),
-                Theme.dp(ctx, 10), Theme.dp(ctx, 5));
-        head.addView(activePill);
-        Theme.margins(head, ctx, 4, 0, 0, 10);
-        page.addView(head);
+        head.setMinimumHeight(Theme.dp(ctx, UiFactory.MIN_TOUCH_DP));
+        head.setBackground(Theme.panel(ctx, Theme.PANEL, 20,
+                Theme.BORDER_SOFT));
+        head.setPadding(Theme.dp(ctx, 13), Theme.dp(ctx, 11),
+                Theme.dp(ctx, 13), Theme.dp(ctx, 11));
+        head.addView(iconBadge("bell"));
+        final TextView title = Theme.text(ctx, "", 15, Theme.TEXT, true);
+        Theme.margins(title, ctx, 12, 0, 8, 0);
+        head.addView(title, Theme.lpW(ctx, 1));
+        final TextView chev = Theme.text(ctx, "\u203a", 20,
+                Theme.FAINT, false);
+        chev.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        head.addView(chev);
         final Runnable refreshPill = () -> {
             int n = (store.getBool("alert80_on", true) ? 1 : 0)
                     + (store.getBool("alert_full_on", true) ? 1 : 0);
-            activePill.setText(str(R.string.settings_alerts_active, n));
+            title.setText(str(R.string.settings_charging_alerts)
+                    + " \u00b7 " + str(R.string.settings_alerts_active, n)
+                    .replace("\ud83d\udd14 ", ""));
         };
         refreshPill.run();
+        head.setOnClickListener(v -> {
+            boolean show = detail.getVisibility() != View.VISIBLE;
+            detail.setVisibility(show ? View.VISIBLE : View.GONE);
+            chev.setText(show ? "\u2304" : "\u203a");
+        });
+        UiFactory.clickable(head, str(R.string.settings_charging_alerts));
+        head.setForeground(UiFactory.rippleFg(ctx, 20));
+        LinearLayout.LayoutParams headLp = Theme.full();
+        headLp.setMargins(0, Theme.dp(ctx, 14), 0, Theme.dp(ctx, 9));
+        page.addView(head, headLp);
         // Alert master toggles feed shouldRunChargeOnly: reconcile
         // so turning an alert ON starts charge-only while plugged,
         // and turning the last one OFF stops it.
@@ -875,11 +893,11 @@ final class SettingsScreen implements GameApps.Host {
             host.reconcileService();
             OverlayService.refreshNow();
         };
-        page.addView(alertCard("battery",
+        detail.addView(alertCard("battery",
                 R.string.settings_alert_80_title,
                 R.string.settings_alert_80_sub,
                 "alert80", alertMasterChanged));
-        page.addView(alertCard("bolt",
+        detail.addView(alertCard("bolt",
                 R.string.settings_alert_full_title,
                 R.string.settings_alert_full_sub,
                 "alert_full", alertMasterChanged));
@@ -917,7 +935,8 @@ final class SettingsScreen implements GameApps.Host {
         soundCard.setOnClickListener(v -> host.chooseAlertSound());
         UiFactory.clickable(soundCard, str(R.string.settings_alert_sound));
         soundCard.setForeground(UiFactory.rippleFg(ctx, 20));
-        page.addView(soundCard, soundLp);
+        detail.addView(soundCard, soundLp);
+        page.addView(detail);
     }
 
     private static TextView rowSubOfTexts(LinearLayout col) {

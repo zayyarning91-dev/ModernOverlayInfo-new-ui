@@ -152,8 +152,9 @@ final class SettingsSchema {
         t.add(bool("lyrics_translation"));
         t.add(bool("lyrics_google_translate"));
         t.add(bool("lyrics_trans_second_line"));
-        t.add(bool("lyrics_text_shadow"));
-        t.add(bool("lyrics_backdrop"));
+        t.add(bool("lyrics_text_shadow")); // legacy, migrates to combined
+        t.add(bool("lyrics_backdrop")); // legacy, migrates to combined
+        t.add(bool("lyrics_shadow_backdrop"));
         for (String src : new String[]{
                 "bl_syllable", "unison_syllable", "bini_syllable",
                 "unison_word", "qq_word", "netease_word",
@@ -178,7 +179,9 @@ final class SettingsSchema {
         t.add(integer("lyrics_anim_ms", 200, 5000));
         t.add(integer("lyrics_main_color", Integer.MIN_VALUE, Integer.MAX_VALUE));
         t.add(integer("lyrics_trans_color", Integer.MIN_VALUE, Integer.MAX_VALUE));
-        t.add(integer("lyrics_backdrop_alpha_pct", 0, 90));
+        t.add(integer("lyrics_shadow_amount_pct", 0, 100));
+        t.add(integer("lyrics_backdrop_alpha_pct", 0, 100));
+        t.add(integer("lyrics_row_gap_dp", 0, 20));
         // Legacy global style (pre-v4 exports): import-only, Store
         // migrates them into every mode detached before commit.
         t.add(integerImportOnly("style_x", 0, 100000));

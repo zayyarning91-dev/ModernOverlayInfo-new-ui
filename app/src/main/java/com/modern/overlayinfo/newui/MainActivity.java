@@ -2187,16 +2187,17 @@ public class MainActivity extends Activity
         lyr.addView(accessRow("tag", "Translation colour",
                 "Tap to pick a colour",
                 v -> lyricsColorDialog(false)));
-        lyr.addView(switchRow("tag", "Lyric text shadow",
-                "Soft shadow behind lyric text",
-                "lyrics_text_shadow", true,
+        store.lyricsShadowBackdrop(); // migrate old separate switches
+        lyr.addView(switchRow("tag", "Lyric shadow + backdrop",
+                "Shadow and backdrop for lyric and translation together",
+                "lyrics_shadow_backdrop", true,
                 () -> OverlayService.refreshNow()));
-        lyr.addView(switchRow("tag", "Lyric backdrop",
-                "Translucent dark backdrop behind lyrics",
-                "lyrics_backdrop", true,
-                () -> OverlayService.refreshNow()));
-        lyr.addView(lyricsStepperRow("Backdrop opacity",
-                "lyrics_backdrop_alpha_pct", 45, 0, 90, 5, "%"));
+        lyr.addView(lyricsStepperRow("Shadow amount",
+                "lyrics_shadow_amount_pct", 85, 0, 100, 5, "%"));
+        lyr.addView(lyricsStepperRow("Backdrop amount",
+                "lyrics_backdrop_alpha_pct", 45, 0, 100, 5, "%"));
+        lyr.addView(lyricsStepperRow("Lyric / translation gap",
+                "lyrics_row_gap_dp", 0, 0, 20, 1, " dp"));
         lyr.addView(switchRow("refresh", "Quick line changes",
                 "Next line snaps in slightly early",
                 "lyrics_quick_line", false,

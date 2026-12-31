@@ -616,6 +616,17 @@ final class Store {
         return 0xCCFFFFFF;
     }
     void setLyricsTransColor(int c) { putInt("lyrics_trans_color", c); }
+    /** ONE combined shadow+backdrop switch for BOTH the lyric and
+     *  translation rows. Migrates the old separate switches: on if
+     *  either was on (both defaulted on), so nothing is lost. */
+    boolean lyricsShadowBackdrop() {
+        if (prefs.contains("lyrics_shadow_backdrop"))
+            return getBool("lyrics_shadow_backdrop", true);
+        boolean migrated = getBool("lyrics_text_shadow", true)
+                || getBool("lyrics_backdrop", true);
+        putBool("lyrics_shadow_backdrop", migrated);
+        return migrated;
+    }
 
     // ---- per-label colours: GLOBAL per label id across all modes ----
     // Stored as one JSON pref: {"network":{"mode":"custom","color":-16711681}}

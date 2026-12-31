@@ -41,10 +41,18 @@ final class TextFx {
         float r = relativeProduct > 0 ? relativeProduct : 1f;
         return basePx > 0 ? basePx * r : 0f;
     }
-    /** Lyric backdrop opacity percent (0..90) -> paint alpha. */
+    /** Lyric backdrop amount percent (0..100) -> paint alpha. */
     static int backdropAlpha(int pct) {
-        int p = Math.max(0, Math.min(90, pct));
+        int p = Math.max(0, Math.min(100, pct));
         return Math.round(255f * p / 100f);
+    }
+    /** Lyric shadow amount percent, clamped 0..100. */
+    static int shadowAmount(int pct) {
+        return Math.max(0, Math.min(100, pct));
+    }
+    /** Gap between lyric and translation rows, clamped 0..20dp. */
+    static int lyricRowGapDp(int dp) {
+        return Math.max(0, Math.min(20, dp));
     }
     static float shadowDyPx(float textSizePx, int strength) {
         int s = clampStrength(strength);

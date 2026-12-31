@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 16. */
-    static final String CURRENT_VERSION = "1.1.14-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 17. */
+    static final String CURRENT_VERSION = "1.1.15-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,11 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Lyric shadow + backdrop is now ONE combined switch applying to both the lyric and translation text together, with Shadow amount (0-100%) and Backdrop amount (0-100%, no longer capped at 90%) steppers on the Lyrics page; your old separate switch settings carry over",
+            "Charging alerts in Settings is now one line (tap to expand the 80% / Fully charged cards, chips and alert sound inside)",
+            "New Lyric / translation gap option (0-20dp) adjusts the space between the lyric row and the translation row",
+            "v1.1.15-beta, versionCode 17; APK name ends with -new-ui"),
+        new Entry("v1.1.14-beta",
             "Lyric colour picker now shows visible colour swatches with a live preview (main + translation) instead of a hex-code list",
             "Lyric text shadow and translucent backdrop options on the Lyrics page (shadow on/off, backdrop on/off + opacity), lyric text only - other labels unchanged",
             "Typewriter lyric effect is slower: it now respects the Lyric animation duration setting (200-5000ms) instead of a hard ~700ms cap, in the overlay and the animation preview",

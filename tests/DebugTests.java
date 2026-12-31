@@ -604,13 +604,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.14-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.15-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog sixteen entries so far",Changelog.entries().size()==16);
+        ok("changelog seventeen entries so far",Changelog.entries().size()==17);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.14-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.15-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -835,7 +835,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.14-beta"));
+            &&Changelog.latestVersion().equals("v1.1.15-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2754,7 +2754,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 16",build6.contains("VERSION_CODE=16"));
+            ok("version code 17",build6.contains("VERSION_CODE=17"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2844,11 +2844,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.14-beta")
-                    &&build192.contains("VERSION_CODE=16")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.15-beta")
+                    &&build192.contains("VERSION_CODE=17")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.14-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.15-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -5185,24 +5185,54 @@ public class DebugTests {
                     && ma.contains("LabelColors.PALETTE[j]")
                     && ma.contains("Main lyric preview")
                     && ma.contains("Tap to pick a colour"));
-                ok("lyric shadow backdrop options",
-                    ma.contains("lyrics_text_shadow")
-                    && ma.contains("lyrics_backdrop")
-                    && ma.contains("lyrics_backdrop_alpha_pct")
-                    && sv.contains("lyrics_text_shadow")
+                ok("lyric shadow backdrop combined one control",
+                    ma.contains("Lyric shadow + backdrop")
+                    && ma.contains("lyrics_shadow_backdrop")
+                    && !ma.contains("\"Lyric text shadow\"")
+                    && !ma.contains("\"Lyric backdrop\"")
+                    && ma.contains("Shadow amount")
+                    && ma.contains("Backdrop amount")
+                    && ma.contains("lyrics_shadow_amount_pct\", 85, 0, 100")
+                    && ma.contains("lyrics_backdrop_alpha_pct\", 45, 0, 100")
+                    && sv.contains("store.lyricsShadowBackdrop()")
                     && sv.contains("GradientDrawable")
                     && sv.contains("TextFx.backdropAlpha")
-                    && sc.contains("lyrics_text_shadow")
-                    && sc.contains("lyrics_backdrop_alpha_pct")
-                    && dbg.contains("lyrics_backdrop="));
-                ok("backdrop alpha math",
+                    && st.contains("lyrics_shadow_backdrop")
+                    && sc.contains("lyrics_shadow_backdrop")
+                    && sc.contains("lyrics_shadow_amount_pct\", 0, 100")
+                    && sc.contains("lyrics_backdrop_alpha_pct\", 0, 100")
+                    && dbg.contains("lyrics_shadow_backdrop="));
+                ok("backdrop alpha math 0-100",
                     TextFx.backdropAlpha(0)==0
                     && TextFx.backdropAlpha(45)==115
                     && TextFx.backdropAlpha(90)==230
-                    && TextFx.backdropAlpha(200)==230);
+                    && TextFx.backdropAlpha(100)==255
+                    && TextFx.backdropAlpha(200)==255
+                    && TextFx.shadowAmount(-5)==0
+                    && TextFx.shadowAmount(85)==85
+                    && TextFx.shadowAmount(200)==100);
+                ok("lyric translation row gap option",
+                    ma.contains("Lyric / translation gap")
+                    && ma.contains("lyrics_row_gap_dp\", 0, 0, 20")
+                    && sv.contains("transLp.topMargin")
+                    && sv.contains("lyrics_row_gap_dp")
+                    && sc.contains("lyrics_row_gap_dp\", 0, 20")
+                    && dbg.contains("lyrics_row_gap_dp=")
+                    && TextFx.lyricRowGapDp(-3)==0
+                    && TextFx.lyricRowGapDp(8)==8
+                    && TextFx.lyricRowGapDp(99)==20);
                 ok("typewriter respects anim ms source",
                     ly.contains("posMs, entranceDurMs")
                     && ma.contains("store.lyricsAnimMs()"));
+                String ss=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(base+"SettingsScreen.java")),"UTF-8");
+                ok("alerts one line expandable",
+                    ss.contains("Alerts collapsed to ONE line")
+                    && ss.contains("detail.setVisibility(View.GONE)")
+                    && ss.contains("detail.addView(alertCard(\"battery\"")
+                    && ss.contains("detail.addView(alertCard(\"bolt\"")
+                    && ss.contains("detail.addView(soundCard, soundLp)")
+                    && !ss.contains("page.addView(sectionHead(R.string.settings_section_alerts))"));
                 ok("google translate debuglog",
                     ly.contains("DebugLog.log(\"LYRICS\", \"google translate failed"));
             } catch (Exception e) {
