@@ -846,10 +846,8 @@ public class OverlayService extends Service {
                 broadcastText.scrollTo(0, 0);
             }
             float tx = broadcastText.getTranslationX();
-            if (tx > 0f || tx < -broadcastRollMaxPx) {
-                broadcastRollFrame = 0;
-                broadcastText.setTranslationX(0f);
-            }
+            if (tx > 0f || tx < -broadcastRollMaxPx)
+                updateBroadcastRollMax(broadcastRollMaxPx);
             broadcastRollFrame++;
             boolean fg = appForeground();
             // Same ~30dp/s in both states: 1dp/33ms fg,
@@ -866,8 +864,38 @@ public class OverlayService extends Service {
                     BackgroundCpu.marqueeFrameMs(fg));
         }
     };
+    /** Update roll travel and immediately clamp a live
+     *  translationX into [-maxPx, 0]: a slot shrink while
+     *  rolling must not leave tx beyond the new travel
+     *  for the residue self-heal to discard (v1.1.8 log
+     *  tx=-112 vs rollMaxPx=82). Frame re-phases to the
+     *  end-hold when tx had to be clamped to the end. */
+    private void updateBroadcastRollMax(int maxPx) {
+        broadcastRollMaxPx = Math.max(0, maxPx);
+        // Only clamp while the manual roll owns tx; during
+        // an entrance animation tx belongs to the animator
+        // and clamping it would fight the transition.
+        if (broadcastText == null || !broadcastManualRoll)
+            return;
+        float tx = broadcastText.getTranslationX();
+        float clamped = BackgroundCpu.clampTranslationX(
+                tx, broadcastRollMaxPx);
+        if (clamped != tx) {
+            broadcastText.setTranslationX(clamped);
+            boolean fg = appForeground();
+            int step = Math.max(1, Theme.dp(this, fg ? 1 : 2));
+            broadcastRollFrame = BackgroundCpu.marqueeEndFrame(
+                    broadcastRollMaxPx, step, fg ? 30 : 15);
+        }
+    }
     private void stopBroadcastMarquee() {
         broadcastManualRoll = false;
+        // No stale travel on non-rolling items/logs
+        // (v1.1.8: rolling=false still logged rollMaxPx=82).
+        // Callers that restart after an entrance capture
+        // the travel BEFORE stopping.
+        broadcastRollMaxPx = 0;
+        broadcastRollFrame = 0;
         handler.removeCallbacks(broadcastMarqueeStep);
         if (broadcastText != null) {
             broadcastText.setTranslationX(0f);
@@ -936,7 +964,9 @@ public class OverlayService extends Service {
     }
     private void startBroadcastMarquee(int maxPx) {
         if (broadcastText == null) return;
-        broadcastRollMaxPx = Math.max(0, maxPx);
+        // Clamp live tx even when already stepping: travel
+        // may have shrunk under the current offset.
+        updateBroadcastRollMax(maxPx);
         if (broadcastRollMaxPx <= 0) { stopBroadcastMarquee(); return; }
         if (broadcastManualRoll) return; // already stepping
         broadcastManualRoll = true;
@@ -1222,6 +1252,16 @@ public class OverlayService extends Service {
             broadcastRollingText = item.text;
             broadcastRollFrame = 0;
             configureBroadcastText(rolling, slotW0, textPx);
+            // Travel follows the new item immediately (0
+            // when not rolling), so diagnostics and the
+            // post-entrance restart never see a stale value
+            // from the previous item. configure already
+            // reset tx to 0, so this cannot clamp wrongly.
+            updateBroadcastRollMax(rolling
+                    ? (int) Math.ceil(textPx) - slotW0
+                        + broadcastText.getPaddingLeft()
+                        + broadcastText.getPaddingRight()
+                    : 0);
         }
         if (itemChanged) {
             broadcastShownSig = shownSig;
@@ -1260,9 +1300,11 @@ public class OverlayService extends Service {
             }
         } else if (rolling) {
             // Slot/text size may have changed without a state
-            // flip; keep travel + bounded width current
-            // without resetting the live translationX.
-            broadcastRollMaxPx = Math.max(0,
+            // flip; keep travel + bounded width current.
+            // updateBroadcastRollMax clamps a live tx that
+            // the shrink left beyond the new travel, so the
+            // residue self-heal below cannot discard it.
+            updateBroadcastRollMax(
                     (int) Math.ceil(textPx) - slotW0
                     + broadcastText.getPaddingLeft()
                     + broadcastText.getPaddingRight());
@@ -1327,7 +1369,8 @@ public class OverlayService extends Service {
                         + " rot=" + broadcastText.getRotation()
                         + " rotX=" + broadcastText.getRotationX()
                         + " rotY=" + broadcastText.getRotationY()
-                        + " tx=" + broadcastText.getTranslationX()
+                        // tx= comes from broadcastDiag() below;
+                        // do not log it twice (v1.1.8 log).
                         + " ty=" + broadcastText.getTranslationY()
                         + " vis=" + broadcastText.getVisibility()
                         + " layer=" + broadcastText.getLayerType()
@@ -1475,6 +1518,12 @@ public class OverlayService extends Service {
         }
         AnimFx.reset(broadcastText);
         broadcastText.setSelected(false); // manual roll only
+        // Capture travel BEFORE stop: stopBroadcastMarquee
+        // resets broadcastRollMaxPx to 0 (no stale travel),
+        // and the roll restarts with this value after the
+        // entrance. A live slot change during the entrance
+        // refreshes it via showBroadcastItem.
+        final int rollTravelPx = broadcastRollMaxPx;
         stopBroadcastMarquee(); // roll after entrance
         int duration = Broadcast.animationDurationMs(type,
                 broadcastText.getText().length(),
@@ -1483,7 +1532,7 @@ public class OverlayService extends Service {
                 + " duration=" + duration);
         if (duration <= 0) { // None
             if (broadcastRolling)
-                startBroadcastMarquee(broadcastRollMaxPx);
+                startBroadcastMarquee(rollTravelPx);
             return;
         }
         float density = getResources().getDisplayMetrics().density;
@@ -1509,7 +1558,10 @@ public class OverlayService extends Service {
                             View.LAYER_TYPE_NONE, null);
                     broadcastText.setSelected(false);
                     if (broadcastRolling)
-                        startBroadcastMarquee(broadcastRollMaxPx);
+                        startBroadcastMarquee(
+                                broadcastRollMaxPx > 0
+                                        ? broadcastRollMaxPx
+                                        : rollTravelPx);
                 }
             }
             @Override public void onAnimationCancel(Animator anim) {
@@ -1520,7 +1572,10 @@ public class OverlayService extends Service {
                             View.LAYER_TYPE_NONE, null);
                     broadcastText.setSelected(false);
                     if (broadcastRolling && broadcastAdded)
-                        startBroadcastMarquee(broadcastRollMaxPx);
+                        startBroadcastMarquee(
+                                broadcastRollMaxPx > 0
+                                        ? broadcastRollMaxPx
+                                        : rollTravelPx);
                 }
             }
         });

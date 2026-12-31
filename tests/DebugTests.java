@@ -3864,6 +3864,35 @@ public class DebugTests {
                     &&svc.contains("\" tx=\"")
                     &&svc.contains("\" rollMaxPx=\"")
                     &&svc.contains("broadcastDiag()"));
+                ok("banner roll tx clamped on travel shrink",
+                    BackgroundCpu.clampTranslationX(-112f,82)==-82f
+                    &&BackgroundCpu.clampTranslationX(-50f,82)==-50f
+                    &&BackgroundCpu.clampTranslationX(10f,82)==0f
+                    &&BackgroundCpu.clampTranslationX(-112f,0)==0f
+                    &&BackgroundCpu.clampTranslationX(Float.NaN,82)==0f
+                    &&BackgroundCpu.marqueeOffset(
+                        BackgroundCpu.marqueeEndFrame(82,2,15),82,2,15)==82
+                    &&BackgroundCpu.marqueeEndFrame(0,2,15)==0
+                    &&svc.contains("updateBroadcastRollMax(")
+                    &&svc.contains("clampTranslationX(")
+                    &&svc.contains("marqueeEndFrame("));
+                {
+                    String stopBody=svc.substring(
+                        svc.indexOf("private void stopBroadcastMarquee()"),
+                        svc.indexOf("private String broadcastDiag()"));
+                    String discardLog=svc.substring(
+                        svc.indexOf("\"discard stuck banner view"),
+                        svc.indexOf("+ broadcastDiag());",
+                            svc.indexOf("\"discard stuck banner view")));
+                    ok("banner rollMax reset on stop no stale",
+                        stopBody.contains("broadcastRollMaxPx = 0;")
+                        &&svc.contains("final int rollTravelPx = broadcastRollMaxPx;")
+                        &&svc.indexOf("final int rollTravelPx")
+                            <svc.indexOf("stopBroadcastMarquee(); // roll after entrance"));
+                    ok("banner discard log single tx",
+                        !discardLog.contains("\" tx=\"")
+                        &&svc.contains("\" tx=\" + broadcastText.getTranslationX()"));
+                }
                 ok("wmo code3 overcast not raining",
                     Broadcast.conditionLabel(3.0,0.0,0.0).equals("Overcast")
                     &&Broadcast.conditionLabel(0.0,0.0,0.0).equals("Clear")

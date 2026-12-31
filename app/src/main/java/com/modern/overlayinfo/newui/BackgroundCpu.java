@@ -80,6 +80,27 @@ final class BackgroundCpu {
         if (scrollX < 0) return 0;
         return Math.min(scrollX, Math.max(0, maxOffset));
     }
+    /** Option B roll lives in translationX in
+     *  [-maxOffset, 0]. v1.1.8 device log: slot shrank
+     *  570->420 while rolling, rollMaxPx dropped to 82
+     *  with tx still -112, and the residue self-heal
+     *  discarded a healthy banner. Clamp tx the moment
+     *  travel shrinks. Pure. */
+    static float clampTranslationX(float tx, int maxOffset) {
+        if (Float.isNaN(tx)) return 0f;
+        return Math.max(-Math.max(0, maxOffset),
+                Math.min(0f, tx));
+    }
+    /** Frame at which the roll reaches maxOffset and the
+     *  end-hold begins; used to re-phase the frame counter
+     *  after a live travel shrink clamped tx to the end,
+     *  instead of jumping to a random cycle phase. Pure. */
+    static int marqueeEndFrame(int maxOffset, int stepPx,
+            int pauseFrames) {
+        if (maxOffset <= 0 || stepPx <= 0) return 0;
+        return Math.max(0, pauseFrames)
+                + (maxOffset + stepPx - 1) / stepPx;
+    }
     /** Broadcast rotation delay: doubled in background with a
      *  15s floor, capped at 60s so a long rolling headline
      *  does not sit stale for minutes. */
