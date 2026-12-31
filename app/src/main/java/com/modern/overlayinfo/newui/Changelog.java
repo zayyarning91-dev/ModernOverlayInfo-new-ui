@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 9. */
-    static final String CURRENT_VERSION = "1.1.7-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 10. */
+    static final String CURRENT_VERSION = "1.1.8-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,10 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Broadcast banner root cause fixed (Option B): setSingleLine(true) made Android build a 1,048,576px-wide VERY_WIDE layout and centre the text at scrollX 523944/524004, far off-screen. The banner now lives in a fixed-size clipping FrameLayout, the text never enters horizontally-scrolling mode, and long items roll by bounded translationX inside the slot (foreground smooth, background 15fps); animation None shows static text, and the outline stays while rolling",
+            "Weather log honesty: Open-Meteo WMO code 3 (Overcast) no longer logs as Raining",
+            "v1.1.8-beta, versionCode 10; APK name ends with -new-ui"),
+        new Entry("v1.1.7-beta",
             "Broadcast banner: native TextView marquee removed entirely -- it kept scrolling the banner text far off-screen (scrollX 523944) and overrode every reset, so the banner stayed invisible. Long banner items now roll with a manual bounded roll only (foreground smooth, background 15fps), clamped within the slot, and animation None shows static text",
             "v1.1.7-beta, versionCode 9; APK name ends with -new-ui"),
         new Entry("v1.1.6-beta",
