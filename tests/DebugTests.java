@@ -3577,7 +3577,12 @@ public class DebugTests {
                     &&bc.contains("bc_holiday_cache")
                     &&!bc.contains("skip: not due"));
                 ok("bc marquee slot selectable",
-                    svc.contains("TruncateAt.MARQUEE")
+                    // Broadcast: manual roll only, NO native
+                    // marquee/selected (lyrics may still use
+                    // MARQUEE on label windows).
+                    !svc.contains("broadcastText.setSelected(true)")
+                    &&!svc.contains("broadcastText.setMarqueeRepeatLimit")
+                    &&svc.contains("MANUAL bounded scroll")
                     &&svc.contains("Broadcast.slotWidthDp(store)")
                     &&main.contains("Banner width")
                     &&main.contains("LOCAL HOLIDAYS")
@@ -3729,7 +3734,7 @@ public class DebugTests {
                     &&BackgroundCpu.tickIntervalMs(30000,false,false)==30000);
                 ok("bg marquee 15fps",
                     BackgroundCpu.marqueeFrameMs(false)==66
-                    &&BackgroundCpu.marqueeFrameMs(true)==0
+                    &&BackgroundCpu.marqueeFrameMs(true)==33
                     &&BackgroundCpu.marqueeOffset(0,100,10,15)==0
                     &&BackgroundCpu.marqueeOffset(15,100,10,15)==10
                     &&BackgroundCpu.marqueeOffset(24,100,10,15)==100
@@ -3818,6 +3823,13 @@ public class DebugTests {
                     &&svc.contains("scroll heal scrollX=")
                     &&svc.contains("BackgroundCpu.scrollOutOfRange(")
                     &&svc.contains("New item starts unscrolled"));
+                ok("banner manual roll bounded fg+bg",
+                    BackgroundCpu.marqueeFrameMs(true)==33
+                    &&BackgroundCpu.marqueeFrameMs(false)==66
+                    &&BackgroundCpu.marqueeOffset(100000,690,2,15)<=690
+                    &&BackgroundCpu.marqueeOffset(100000,690,1,30)<=690
+                    &&svc.contains("clampScrollX(off, broadcastRollMaxPx)")
+                    &&!svc.contains("manual ? null"));
                 ok("v1115 bg cpu wired",
                     svc.contains("BackgroundCpu.tickIntervalMs")
                     &&svc.contains("stopBackgroundAnimations")

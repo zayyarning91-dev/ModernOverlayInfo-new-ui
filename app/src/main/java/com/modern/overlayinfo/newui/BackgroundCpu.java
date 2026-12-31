@@ -44,14 +44,17 @@ final class BackgroundCpu {
         return screenOn && animationSetting != null
                 && !"None".equals(animationSetting);
     }
-    /** Owner v1.10.20: broadcast marquee rolling stays ON in
-     *  background, but stepped manually at ~15fps (66ms)
-     *  instead of the native marquee's frame-rate redraw.
-     *  Foreground keeps the native smooth marquee (0 = native).
+    /** Broadcast rolling is MANUAL bounded scroll in both
+     *  states (native TextView marquee removed: v1.1.6 log
+     *  showed it re-applying scrollX=523944 after every
+     *  deselect/scrollTo(0) heal). Foreground steps 33ms,
+     *  background ~15fps (66ms, owner v1.10.20 CPU policy).
      *  Every other background animation stays OFF. Pure. */
     static final int BG_MARQUEE_FRAME_MS = 66;
+    static final int FG_MARQUEE_FRAME_MS = 33;
     static int marqueeFrameMs(boolean foreground) {
-        return foreground ? 0 : BG_MARQUEE_FRAME_MS;
+        return foreground ? FG_MARQUEE_FRAME_MS
+                : BG_MARQUEE_FRAME_MS;
     }
     /** Manual-roll offset step/loop, pure: hold at the start
      *  for pauseFrames, roll to maxOffset, hold, then reset. */

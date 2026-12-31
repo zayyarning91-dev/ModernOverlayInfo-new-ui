@@ -336,7 +336,10 @@ public class OverlayService extends Service {
         }
         if (broadcastText != null) {
             AnimFx.reset(broadcastText);
-            broadcastText.setSelected(false); // stop marquee
+            // Manual roll only: never selected/native marquee.
+            broadcastText.setSelected(false);
+            broadcastText.setEllipsize(broadcastRolling ? null
+                    : android.text.TextUtils.TruncateAt.END);
         }
         stopOfflineAnim();
         refreshSeparators();
@@ -826,14 +829,12 @@ public class OverlayService extends Service {
     private final Runnable broadcastMarqueeStep = new Runnable() {
         @Override public void run() {
             if (destroyed || !screenOn || chargeOnly
-                    || !broadcastManualRoll || broadcastText == null
-                    || appForeground()) {
+                    || !broadcastManualRoll || broadcastText == null) {
                 broadcastManualRoll = false;
                 return;
             }
-            // Self-heal: a stale native marquee can leave
-            // scrollX far beyond the text (523944 in v1.1.5
-            // log); restart the loop from the start.
+            // Bounded manual roll only (no native marquee):
+            // any out-of-range scroll restarts from the start.
             if (BackgroundCpu.scrollOutOfRange(
                     broadcastText.getScrollX(),
                     broadcastRollMaxPx)) {
@@ -841,13 +842,19 @@ public class OverlayService extends Service {
                 broadcastText.scrollTo(0, 0);
             }
             broadcastRollFrame++;
-            int step = Math.max(1, Theme.dp(OverlayService.this, 2));
+            boolean fg = appForeground();
+            // Same ~30dp/s in both states: 1dp/33ms fg,
+            // 2dp/66ms bg (15fps background CPU policy).
+            int step = Math.max(1, Theme.dp(OverlayService.this,
+                    fg ? 1 : 2));
+            int pause = fg ? 30 : 15; // ~1s hold either way
             int off = BackgroundCpu.marqueeOffset(
-                    broadcastRollFrame, broadcastRollMaxPx, step, 15);
+                    broadcastRollFrame, broadcastRollMaxPx, step, pause);
+            off = BackgroundCpu.clampScrollX(off, broadcastRollMaxPx);
             if (broadcastText.getScrollX() != off)
                 broadcastText.scrollTo(off, 0);
             handler.postDelayed(this,
-                    BackgroundCpu.marqueeFrameMs(false));
+                    BackgroundCpu.marqueeFrameMs(fg));
         }
     };
     private void stopBroadcastMarquee() {
@@ -858,6 +865,7 @@ public class OverlayService extends Service {
             broadcastText.scrollTo(0, 0);
     }
     private void startBroadcastMarquee(int maxPx) {
+        if (broadcastText == null) return;
         broadcastRollMaxPx = Math.max(0, maxPx);
         if (broadcastRollMaxPx <= 0) { stopBroadcastMarquee(); return; }
         if (broadcastManualRoll) return; // already stepping
@@ -865,7 +873,7 @@ public class OverlayService extends Service {
         broadcastRollFrame = 0;
         handler.removeCallbacks(broadcastMarqueeStep);
         handler.postDelayed(broadcastMarqueeStep,
-                BackgroundCpu.marqueeFrameMs(false));
+                BackgroundCpu.marqueeFrameMs(appForeground()));
     }
     private int broadcastIndex = 0;
     private String broadcastFocusKind = null;
@@ -1105,10 +1113,10 @@ public class OverlayService extends Service {
                         ? Broadcast.offlineIconDp(store) : 0);
         if (!shownSig.equals(broadcastShownSig)) {
             broadcastShownSig = shownSig;
-            // New item starts unscrolled: stop any native
-            // marquee from the previous item and reset
-            // scrollX, or it keeps scrolling the new text
-            // off-screen (v1.1.5 log scrollX=523944).
+            // New item starts unscrolled. Broadcast never
+            // uses native marquee/selected (v1.1.6 log: it
+            // kept re-applying scrollX=523944 despite
+            // deselect/scrollTo(0)); manual roll only.
             broadcastText.setSelected(false);
             if (broadcastText.getScrollX() != 0)
                 broadcastText.scrollTo(0, 0);
@@ -1144,14 +1152,15 @@ public class OverlayService extends Service {
                 ? Theme.dp(this, Broadcast.offlineIconDp(store))
                 : broadcastText.getPaint().measureText(
                         broadcastText.getText().toString());
-        // Rolling: foreground native smooth marquee; background
-        // manual scroll at ~15fps (owner v1.10.20, was OFF in
-        // v1.10.15 CPU policy). Other bg animations stay off.
-        boolean fg = appForeground();
+        // Rolling: MANUAL bounded scroll in foreground AND
+        // background (33ms fg / 66ms bg). Native TextView
+        // marquee is removed entirely for broadcast: on this
+        // device it kept running and re-applied
+        // scrollX=523944 after every deselect/scrollTo(0)
+        // heal (v1.1.6 log), leaving the banner invisible.
         boolean rolling = Broadcast.needsRolling(textPx, slotW0);
-        boolean manual = rolling && !fg;
         if (rolling != broadcastRolling
-                || manual != broadcastManualRoll
+                || rolling != broadcastManualRoll
                 || !item.text.equals(broadcastRollingText)) {
             boolean textChanged =
                     !item.text.equals(broadcastRollingText);
@@ -1162,31 +1171,25 @@ public class OverlayService extends Service {
                 if (broadcastText.getScrollX() != 0)
                     broadcastText.scrollTo(0, 0);
             }
-            broadcastText.setEllipsize(!rolling
-                    ? android.text.TextUtils.TruncateAt.END
-                    : manual ? null
-                    : android.text.TextUtils.TruncateAt.MARQUEE);
+            // Never MARQUEE, never selected.
+            broadcastText.setSelected(false);
+            broadcastText.setEllipsize(rolling ? null
+                    : android.text.TextUtils.TruncateAt.END);
             broadcastText.setGravity(rolling
                     ? Gravity.LEFT | Gravity.CENTER_VERTICAL
                     : Gravity.CENTER);
-            if (manual) {
-                broadcastText.setSelected(false);
+            if (rolling) {
+                // Entrance animation owns the view first;
+                // its end listener starts the manual roll.
+                if (broadcastAnim == null)
                 startBroadcastMarquee((int) Math.ceil(textPx)
                         - slotW0
                         + broadcastText.getPaddingLeft()
                         + broadcastText.getPaddingRight());
             } else {
                 stopBroadcastMarquee();
-                if (rolling) {
-                    broadcastText.setMarqueeRepeatLimit(-1);
-                    // Start after the entrance animation.
-                    if (broadcastAnim == null)
-                        broadcastText.setSelected(true);
-                } else {
-                    broadcastText.setSelected(false);
-                }
             }
-        } else if (manual) {
+        } else if (rolling) {
             // Slot/text size may have changed without a state
             // flip; keep the loop's travel distance current.
             broadcastRollMaxPx = Math.max(0,
@@ -1205,17 +1208,11 @@ public class OverlayService extends Service {
             if (animNone && broadcastAnim != null) {
                 broadcastAnim.cancel(); broadcastAnim = null;
             }
-            // Native marquee scrollX is legitimate rolling, not
-            // residue: exempt it like the manual background roll.
-            // (v1.1.4 log: residue reset fired ~30-90ms after
-            // every add, yet banner stayed invisible with
-            // alpha=1/rotX=0/vis=0 -- resetting the same view
-            // was not enough, so discard it and recreate fresh.)
-            // Scroll self-heal (not discard: fresh views
-            // re-acquired scrollX=523944 between ticks, so
-            // discarding looped forever). Cap is the roll
-            // travel when rolling, else 0. Deselect stops
-            // the stale native marquee re-scrolling it.
+            // Scroll self-heal: cap is the manual-roll travel
+            // when rolling, else 0. No native marquee exists
+            // to re-scroll it (removed above); deselect +
+            // ellipsize guard keep it that way even if some
+            // other path touched the view.
             int maxScroll = broadcastRolling
                     ? Math.max(0, (int) Math.ceil(textPx) - slotW0
                         + broadcastText.getPaddingLeft()
@@ -1228,8 +1225,9 @@ public class OverlayService extends Service {
                         + broadcastText.getScrollX()
                         + " maxScroll=" + maxScroll
                         + " rolling=" + broadcastRolling);
-                if (!broadcastRolling)
-                    broadcastText.setSelected(false);
+                broadcastText.setSelected(false);
+                broadcastText.setEllipsize(broadcastRolling ? null
+                        : android.text.TextUtils.TruncateAt.END);
                 broadcastRollFrame = 0;
                 broadcastText.scrollTo(0, 0);
                 broadcastText.invalidate();
@@ -1367,7 +1365,9 @@ public class OverlayService extends Service {
             broadcastText.scrollTo(0, 0);
             broadcastText.setVisibility(View.VISIBLE);
             broadcastText.invalidate();
-            if (broadcastRolling) broadcastText.setSelected(true);
+            broadcastText.setSelected(false); // manual roll only
+            if (broadcastRolling && !broadcastManualRoll)
+                startBroadcastMarquee(broadcastRollMaxPx);
             DebugLog.log("BROADCAST",
                     "animation off screenOn=" + screenOn
                     + " setting=" + Broadcast.animation(store)
@@ -1393,14 +1393,16 @@ public class OverlayService extends Service {
             broadcastAnim.cancel(); broadcastAnim = null;
         }
         AnimFx.reset(broadcastText);
-        broadcastText.setSelected(false); // marquee after entrance
+        broadcastText.setSelected(false); // manual roll only
+        stopBroadcastMarquee(); // roll after entrance
         int duration = Broadcast.animationDurationMs(type,
                 broadcastText.getText().length(),
                 Broadcast.animationMs(store));
         DebugLog.log("BROADCAST", "animation " + type
                 + " duration=" + duration);
         if (duration <= 0) { // None
-            if (broadcastRolling) broadcastText.setSelected(true);
+            if (broadcastRolling)
+                startBroadcastMarquee(broadcastRollMaxPx);
             return;
         }
         float density = getResources().getDisplayMetrics().density;
@@ -1424,8 +1426,9 @@ public class OverlayService extends Service {
                     AnimFx.reset(broadcastText);
                     broadcastText.setLayerType(
                             View.LAYER_TYPE_NONE, null);
+                    broadcastText.setSelected(false);
                     if (broadcastRolling)
-                        broadcastText.setSelected(true);
+                        startBroadcastMarquee(broadcastRollMaxPx);
                 }
             }
             @Override public void onAnimationCancel(Animator anim) {
@@ -1434,6 +1437,9 @@ public class OverlayService extends Service {
                     AnimFx.reset(broadcastText);
                     broadcastText.setLayerType(
                             View.LAYER_TYPE_NONE, null);
+                    broadcastText.setSelected(false);
+                    if (broadcastRolling && broadcastAdded)
+                        startBroadcastMarquee(broadcastRollMaxPx);
                 }
             }
         });
@@ -1468,7 +1474,9 @@ public class OverlayService extends Service {
         broadcastRotating = false;
         broadcastRolling = false; broadcastRollingText = null;
         if (broadcastText != null) {
-            broadcastText.setSelected(false); // stop marquee
+            broadcastText.setSelected(false); // manual roll only
+            broadcastText.setEllipsize(
+                    android.text.TextUtils.TruncateAt.END);
             broadcastText.setLayerType(View.LAYER_TYPE_NONE, null);
         }
         if (broadcastAnim != null) {
