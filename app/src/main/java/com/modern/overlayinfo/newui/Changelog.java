@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 13. */
-    static final String CURRENT_VERSION = "1.1.11-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 14. */
+    static final String CURRENT_VERSION = "1.1.12-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Broadcast banner now stops as soon as lyrics starts, before the first lyric line: when Prioritize lyric is on, an active song/fetch/lyric loop hides the banner immediately (no rotate, no fetch) and the banner resumes when playback stops; lyrics master on alone with no song does not hide it",
+            "v1.1.12-beta, versionCode 14; APK name ends with -new-ui"),
+        new Entry("v1.1.11-beta",
             "Holiday banner duplicate tags fixed: feed names like New Year's Day (regional holiday) are cleaned, so a holiday that is both national/global and regional shows only once with no suffix, and a regional-only holiday shows (regional) exactly once - never (regional holiday) (regional)",
             "v1.1.11-beta, versionCode 13; APK name ends with -new-ui"),
         new Entry("v1.1.10-beta",
