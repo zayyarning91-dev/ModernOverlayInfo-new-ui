@@ -3805,7 +3805,19 @@ public class DebugTests {
                 ok("banner discard recreates fresh view",
                     svc.contains("discardBroadcastView()")
                     &&svc.contains("broadcastText = null;")
-                    &&svc.contains("!broadcastManualRoll && !broadcastRolling"));
+                    &&svc.contains("discardBroadcastView()"));
+                ok("banner scroll heal caps scrollX",
+                    BackgroundCpu.scrollOutOfRange(523944,0)
+                    &&BackgroundCpu.scrollOutOfRange(523944,690)
+                    &&BackgroundCpu.scrollOutOfRange(-1,100)
+                    &&!BackgroundCpu.scrollOutOfRange(0,0)
+                    &&!BackgroundCpu.scrollOutOfRange(100,100)
+                    &&BackgroundCpu.clampScrollX(523944,690)==690
+                    &&BackgroundCpu.clampScrollX(-5,100)==0
+                    &&BackgroundCpu.clampScrollX(50,100)==50
+                    &&svc.contains("scroll heal scrollX=")
+                    &&svc.contains("BackgroundCpu.scrollOutOfRange(")
+                    &&svc.contains("New item starts unscrolled"));
                 ok("v1115 bg cpu wired",
                     svc.contains("BackgroundCpu.tickIntervalMs")
                     &&svc.contains("stopBackgroundAnimations")

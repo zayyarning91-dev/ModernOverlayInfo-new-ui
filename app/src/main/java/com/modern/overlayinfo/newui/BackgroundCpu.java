@@ -65,6 +65,18 @@ final class BackgroundCpu {
         if (f >= pauseFrames + rollFrames) return maxOffset;
         return Math.min(maxOffset, (f - pauseFrames + 1) * stepPx);
     }
+    /** v1.1.5 device log: banner scrollX reached 523944 on a
+     *  690px slot (stale native marquee kept scrolling a fresh
+     *  view between ticks), text fully off-screen. Any scroll
+     *  outside [0, maxOffset] is invalid: maxOffset is 0 when
+     *  the item fits / is not rolling. Pure. */
+    static boolean scrollOutOfRange(int scrollX, int maxOffset) {
+        return scrollX < 0 || scrollX > Math.max(0, maxOffset);
+    }
+    static int clampScrollX(int scrollX, int maxOffset) {
+        if (scrollX < 0) return 0;
+        return Math.min(scrollX, Math.max(0, maxOffset));
+    }
     /** Broadcast rotation delay: doubled in background with a
      *  15s floor, capped at 60s so a long rolling headline
      *  does not sit stale for minutes. */
