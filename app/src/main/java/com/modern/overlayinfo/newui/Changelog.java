@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 22. */
-    static final String CURRENT_VERSION = "1.1.20-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 23. */
+    static final String CURRENT_VERSION = "1.1.21-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,11 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Broadcast Feed page is tidy now: every group (Content, Local holidays, Count days, Current conditions, News keywords, Calendar, Playback & location, Refresh interval, Show in modes) is one line -- tap to expand it in place",
+            "Banner offline mechanic: holidays, count days and calendar keep showing normally with no internet. News is fetched once a day and shown for that day; when the daily news fetch or the weather cannot load, the offline icon shows instead of stale data",
+            "News can show a short AI 1-line summary (about 15 words) instead of the raw headline: add your free Gemini API key in Broadcast Feed > News keywords > Gemini API key. No key or summary failure = headline as before. The key is masked on screen and included in settings export",
+            "v1.1.21-beta, versionCode 23; APK name ends with -new-ui"),
+        new Entry("v1.1.20-beta",
             "Offline indicator fixed: the icon-only satellite dish (no text by design) was being dropped by the banner's empty-text guard, so it could never show when there is no connection -- it now survives and displays",
             "v1.1.20-beta, versionCode 22; APK name ends with -new-ui"),
         new Entry("v1.1.19-beta",

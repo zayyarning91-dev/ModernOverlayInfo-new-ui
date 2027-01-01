@@ -649,13 +649,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.20-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.21-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog twenty-two entries so far",Changelog.entries().size()==22);
+        ok("changelog twenty-three entries so far",Changelog.entries().size()==23);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.20-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.21-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -880,7 +880,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.20-beta"));
+            &&Changelog.latestVersion().equals("v1.1.21-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2799,7 +2799,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 22",build6.contains("VERSION_CODE=22"));
+            ok("version code 23",build6.contains("VERSION_CODE=23"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2889,11 +2889,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.20-beta")
-                    &&build192.contains("VERSION_CODE=22")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.21-beta")
+                    &&build192.contains("VERSION_CODE=23")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.20-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.21-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -3769,7 +3769,7 @@ public class DebugTests {
                     &&svc.contains("MANUAL bounded translationX roll")
                     &&svc.contains("Broadcast.slotWidthDp(store)")
                     &&main.contains("Banner width")
-                    &&main.contains("LOCAL HOLIDAYS")
+                    &&main.contains("\"Local holidays\"")
                     &&main.contains("Add count day"));
                 ok("bc v1104 ui",
                     main.contains("Prioritize lyric mode")
@@ -3831,6 +3831,113 @@ public class DebugTests {
                         (int)oi.stream()
                             .filter(i->i.kind.equals("offline"))
                             .count(),1);
+                }
+                // v1.1.21 banner mechanic: stale news + fetch
+                // failed/offline -> offline dish, no stale
+                // headline; fresh daily cache still shows even
+                // when the offline flag is set; no-fetch
+                // count day keeps showing offline.
+                {
+                    long nowMs=System.currentTimeMillis();
+                    Map<String,Object> nv=new HashMap<>();
+                    nv.put("bc_world",false);
+                    nv.put("bc_malaysia",false);
+                    nv.put("bc_countday",true);
+                    nv.put("bc_countdays","Trip|2099-1-1");
+                    nv.put("bc_conditions",false);
+                    nv.put("bc_news",true);
+                    nv.put("bc_calendar",false);
+                    nv.put("bc_keywords","pp405");
+                    nv.put("bc_news_cache","Old headline|http://x|"
+                        +(nowMs-3600000L)+"|Src");
+                    nv.put("bc_news_at",nowMs-2*86400000L);
+                    nv.put("bc_news_offline",true);
+                    List<Broadcast.Item> ni=
+                        Broadcast.items(null,fakeStore(nv));
+                    eq("bc stale news offline dish",
+                        (int)ni.stream()
+                            .filter(i->i.kind.equals("offline"))
+                            .count(),1);
+                    eq("bc stale news hidden offline",
+                        (int)ni.stream()
+                            .filter(i->i.kind.equals("news"))
+                            .count(),0);
+                    eq("bc countday shows offline",
+                        (int)ni.stream()
+                            .filter(i->i.kind.equals("countday"))
+                            .count(),1);
+                    nv.put("bc_news_at",nowMs-3600000L);
+                    List<Broadcast.Item> fi=
+                        Broadcast.items(null,fakeStore(nv));
+                    eq("bc fresh news shows despite offline flag",
+                        (int)fi.stream()
+                            .filter(i->i.kind.equals("news"))
+                            .count(),1);
+                    ok("bc news cache fresh window",
+                        Broadcast.newsCacheFresh(nowMs-1000,nowMs)
+                        &&!Broadcast.newsCacheFresh(
+                            nowMs-86400000L,nowMs)
+                        &&!Broadcast.newsCacheFresh(0,nowMs));
+                }
+                // v1.1.21 Gemini summary pure helpers.
+                {
+                    List<String> sums=Broadcast.parseGeminiSummaries(
+                        "1. Drug regrows hair in trial\n"
+                        +"2) Market rises on tech gains today\n"
+                        +"junk line\n9. out of range",3);
+                    eq("gemini parse 1",sums.get(0),
+                        "Drug regrows hair in trial");
+                    eq("gemini parse 2",sums.get(1),
+                        "Market rises on tech gains today");
+                    eq("gemini parse missing empty",sums.get(2),"");
+                    eq("gemini clean cap words",
+                        Broadcast.cleanSummary("1. one two three "
+                        +"four five six seven eight nine ten "
+                        +"eleven twelve thirteen fourteen fifteen "
+                        +"sixteen seventeen").split(" ").length,15);
+                    String reply=Broadcast.geminiReplyText(
+                        "{\"candidates\":[{\"content\":{\"parts\":"
+                        +"[{\"text\":\"1. Short summary\"}]}}]}");
+                    eq("gemini reply text",reply,"1. Short summary");
+                    eq("gemini reply bad json",
+                        Broadcast.geminiReplyText("nope"),"");
+                    ok("gemini prompt numbered short",
+                        Broadcast.geminiPrompt(
+                            java.util.Arrays.asList("A","B"))
+                            .contains("maximum 15 words")
+                            &&Broadcast.geminiRequestJson(
+                                java.util.Arrays.asList("A"))
+                                .contains("contents"));
+                    ok("gemini key exportable schema",
+                        SettingsSchema.entryFor("bc_gemini_key")
+                            !=null
+                        &&SettingsSchema.entryFor("bc_gemini_key")
+                            .exportable
+                        &&SettingsSchema.entryFor("bc_gemini_key")
+                            .importable);
+                    try {
+                        String mainSrc=new String(
+                            java.nio.file.Files.readAllBytes(
+                            java.nio.file.Paths.get(
+                            "app/src/main/java/com/modern/"
+                            +"overlayinfo/newui/MainActivity.java")),
+                            "UTF-8");
+                        ok("bc page groups collapsed one line",
+                            mainSrc.contains(
+                                "addExpandableGroup(page, \"bell\", \"Content\"")
+                            &&mainSrc.contains("\"Local holidays\"")
+                            &&mainSrc.contains("\"Count days\"")
+                            &&mainSrc.contains("\"Current conditions\"")
+                            &&mainSrc.contains("\"News keywords\"")
+                            &&mainSrc.contains("\"Playback & location\"")
+                            &&mainSrc.contains("\"Refresh interval\"")
+                            &&mainSrc.contains("\"Show in modes\"")
+                            &&mainSrc.contains("Gemini API key")
+                            &&!mainSrc.contains(
+                                "sectionHead(\"NEWS KEYWORDS\")"));
+                    } catch (Exception e) {
+                        ok("bc page source readable",false);
+                    }
                 }
                 ok("bc rain types",Broadcast.rainType(65.0,null,null).equals("Heavy rain")
                     &&Broadcast.rainType(95.0,null,null).equals("Thunderstorm")

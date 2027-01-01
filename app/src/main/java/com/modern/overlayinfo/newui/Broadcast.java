@@ -510,6 +510,8 @@ final class Broadcast {
                 + " news=" + contentOn(s, "news")
                 + " calendar=" + contentOn(s, "calendar")
                 + " keywords=" + keywords(s).size()
+                + " newsOffline=" + newsOffline(s)
+                + " geminiKey=" + !geminiKey(s).isEmpty()
                 + " hasLocation=" + hasLocation(s)
                 + " locPerm=" + hasLocationPermission(ctx)
                 + " calPerm=" + hasCalendarPermission(ctx);
@@ -530,6 +532,21 @@ final class Broadcast {
     }
     static String owmKey(Store s) {
         return s.getStr("bc_owm_key", "").trim();
+    }
+    /** Owner's own Gemini key (free AI Studio tier), entered
+     *  in-app only, masked in UI, never logged. Export is
+     *  allowed by owner decision 2027-01-01 (SettingsSchema). */
+    static String geminiKey(Store s) {
+        return s.getStr("bc_gemini_key", "").trim();
+    }
+    /** Last news fetch failed / could not run (offline). */
+    static boolean newsOffline(Store s) {
+        return s.getBool("bc_news_offline", false);
+    }
+    /** News cache is shown for one day from its fetch. Pure. */
+    static boolean newsCacheFresh(long fetchedAt, long nowMs) {
+        return fetchedAt > 0 && nowMs - fetchedAt < 86400000L
+                && nowMs >= fetchedAt;
     }
     static int durationSec(Store s) {
         int d = s.getInt("bc_duration", 8);
@@ -1138,21 +1155,34 @@ final class Broadcast {
                 out.add(new Item("offline", OFFLINE_TEXT, ""));
             }
         }
-        if (contentOn(s, "news")) {
-            // Per-keyword count caps the cache too: lowering the
-            // count applies at once, raising it force-refetches
-            // (Settings) so rotation includes every headline.
-            int cap = Math.min(50, keywords(s).size()
-                    * newsPerKeyword(s));
-            int added = 0;
-            for (Item it : parseNewsCache(s.getStr(NEWS_CACHE, ""))) {
-                if (added >= cap) break;
-                // Fresh first at fetch; older fillers (<=30d,
-                // age shown in text) still show so a niche
-                // keyword can fill the requested count.
-                // Legacy undated never shows.
-                if (it.pubMs > 0 && now - it.pubMs <= 30L * 86400000L) {
-                    out.add(it); added++;
+        if (contentOn(s, "news") && !keywords(s).isEmpty()) {
+            // Owner mechanic 2027-01-01: news is fetched once
+            // a day and shown for that day. When the daily
+            // fetch cannot run / fails, the offline dish shows
+            // instead of stale headlines. No-fetch sections
+            // above (holidays/count/calendar) are unaffected
+            // and keep showing normally while offline.
+            boolean fresh = newsCacheFresh(
+                    s.getLong("bc_news_at", 0), now);
+            if (!fresh && (newsOffline(s) || isOffline(ctx))) {
+                out.add(new Item("offline", OFFLINE_TEXT, ""));
+            } else {
+                // Per-keyword count caps the cache too:
+                // lowering applies at once, raising
+                // force-refetches (Settings).
+                int cap = Math.min(50, keywords(s).size()
+                        * newsPerKeyword(s));
+                int added = 0;
+                for (Item it : parseNewsCache(
+                        s.getStr(NEWS_CACHE, ""))) {
+                    if (added >= cap) break;
+                    // Fresh first at fetch; older fillers
+                    // (<=30d, age shown) fill the count.
+                    // Legacy undated never shows.
+                    if (it.pubMs > 0
+                            && now - it.pubMs <= 30L * 86400000L) {
+                        out.add(it); added++;
+                    }
                 }
             }
         }
@@ -1285,10 +1315,18 @@ final class Broadcast {
             // v1.10.12: connectivity first -- offline means NO
             // fetch attempt at all (no timeout radio burn).
             boolean offline = isOffline(ctx);
-            if (!offline && contentOn(s, "news") && !keywords(s).isEmpty()
+            if (contentOn(s, "news") && !keywords(s).isEmpty()
                     && due(s, "bc_news_at", refreshMin(s, "news"),
-                            now, force))
-                refreshNewsNow(s, now);
+                            now, force)) {
+                if (offline) {
+                    // Daily fetch cannot run: offline dish
+                    // replaces stale news in items(). No
+                    // fetch attempt (radio burn) while offline.
+                    s.putBool("bc_news_offline", true);
+                } else {
+                    refreshNewsNow(s, now);
+                }
+            }
             if (contentOn(s, "malaysia")) {
                 // Full-year cache: refetch only when the year or
                 // country changes. State change filters locally,
@@ -2179,15 +2217,19 @@ final class Broadcast {
         if (!contentOn(s, "news") || keywords(s).isEmpty()) return -2;
         String text = fetchNews(s, nowMs);
         if (text == null) {
+            s.putBool("bc_news_offline", true);
             DebugLog.log("BROADCAST",
                     "news fetch EMPTY (network), old cache kept");
             return -1;
         }
         s.putStr(NEWS_CACHE, text);
         s.putLong("bc_news_at", nowMs);
+        s.putBool("bc_news_offline", false);
         int n = text.isEmpty() ? 0 : text.split("\n").length;
         DebugLog.log("BROADCAST", "news fetch ok items=" + n
                 + " keywords=" + keywords(s).size()
+                + " newsOffline=" + newsOffline(s)
+                + " geminiKey=" + !geminiKey(s).isEmpty()
                 + " perKeyword=" + newsPerKeyword(s));
         return n;
     }
@@ -2277,6 +2319,10 @@ final class Broadcast {
         List<Item> fresh = selectNews(all, nowMs,
                 Math.min(50, Math.max(1,
                         keywords(s).size() * perKeyword)));
+        // Owner 2027-01-01: short AI 1-line summary instead
+        // of the raw headline when a Gemini key is set.
+        // No key / any failure = headline unchanged.
+        fresh = summarizeNews(s, fresh);
         StringBuilder out = new StringBuilder();
         for (Item it : fresh) {
             if (out.length() > 0) out.append('\n');
@@ -2558,6 +2604,227 @@ final class Broadcast {
     private static int dayOf(long ms) {
         Calendar c = Calendar.getInstance(); c.setTimeInMillis(ms);
         return c.get(Calendar.DAY_OF_MONTH);
+    }
+
+
+    // ---------- Gemini 1-line news summary (owner key) ----------
+    /** Free-tier Flash model (AI Studio). One batched request
+     *  per daily news fetch, not one per headline. */
+    static final String GEMINI_MODEL = "gemini-2.5-flash";
+    static final int SUMMARY_MAX_WORDS = 15;
+    /** Prompt: numbered headlines in, numbered short
+     *  summaries out, same language, no extra text. Pure. */
+    static String geminiPrompt(List<String> headlines) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Summarize each news headline below in ONE ")
+          .append("short line, maximum ")
+          .append(SUMMARY_MAX_WORDS)
+          .append(" words, same language as the headline. ")
+          .append("Keep names and numbers. Reply with ONLY ")
+          .append("numbered lines like \"1. summary\", one per ")
+          .append("headline, no extra text.\n");
+        for (int i = 0; i < headlines.size(); i++)
+            sb.append(i + 1).append(". ")
+              .append(headlines.get(i).replace("\n", " "))
+              .append("\n");
+        return sb.toString();
+    }
+    /** Clean one summary line: strip numbering/bullets/quotes,
+     *  collapse space, cap words. Empty when unusable. Pure. */
+    static String cleanSummary(String line) {
+        if (line == null) return "";
+        String t = line.trim()
+                .replaceAll("^\\d+\\s*[.)\\-:]\\s*", "")
+                .replaceAll("^[\\-*\\u2022]\\s*", "")
+                .trim();
+        if (t.length() >= 2 && t.startsWith("\"")
+                && t.endsWith("\""))
+            t = t.substring(1, t.length() - 1).trim();
+        t = stripLeadingEmoji(t.replaceAll("\\s+", " ")).trim();
+        if (t.isEmpty()) return "";
+        String[] words = t.split(" ");
+        if (words.length > SUMMARY_MAX_WORDS) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < SUMMARY_MAX_WORDS; i++) {
+                if (i > 0) sb.append(' ');
+                sb.append(words[i]);
+            }
+            t = sb.toString();
+        }
+        return t.replace("|", " ").trim();
+    }
+    /** Model reply text -> summaries aligned by number.
+     *  Missing/unparseable entries stay empty (caller falls
+     *  back to that headline). Pure. */
+    static List<String> parseGeminiSummaries(String reply,
+                                             int count) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < count; i++) out.add("");
+        if (reply == null) return out;
+        for (String line : reply.split("\n")) {
+            java.util.regex.Matcher m = Pattern.compile(
+                    "^\\s*(\\d+)\\s*[.)\\-:]\\s*(.*)$")
+                    .matcher(line);
+            if (!m.matches()) continue;
+            int idx;
+            try { idx = Integer.parseInt(m.group(1)) - 1; }
+            catch (Exception e) { continue; }
+            if (idx < 0 || idx >= count) continue;
+            String clean = cleanSummary(m.group(2));
+            if (!clean.isEmpty()) out.set(idx, clean);
+        }
+        return out;
+    }
+    /** generateContent response JSON -> reply text, "" on
+     *  any shape mismatch / error body. Pure. */
+    @SuppressWarnings("unchecked")
+    static String geminiReplyText(String json) {
+        try {
+            java.util.Map<String, Object> root =
+                    JsonTree.parseObject(json);
+            Object cands = root.get("candidates");
+            if (!(cands instanceof List)
+                    || ((List<Object>) cands).isEmpty())
+                return "";
+            Object first = ((List<Object>) cands).get(0);
+            if (!(first instanceof java.util.Map)) return "";
+            Object content = ((java.util.Map<String, Object>)
+                    first).get("content");
+            if (!(content instanceof java.util.Map)) return "";
+            Object parts = ((java.util.Map<String, Object>)
+                    content).get("parts");
+            if (!(parts instanceof List)) return "";
+            StringBuilder sb = new StringBuilder();
+            for (Object part : (List<Object>) parts) {
+                if (part instanceof java.util.Map) {
+                    Object text = ((java.util.Map<String, Object>)
+                            part).get("text");
+                    if (text instanceof String)
+                        sb.append((String) text);
+                }
+            }
+            return sb.toString();
+        } catch (Throwable t) { return ""; }
+    }
+    /** Request body JSON for generateContent. Pure; the key
+     *  travels in the x-goog-api-key header, never in the
+     *  URL/body/log. */
+    static String geminiRequestJson(List<String> headlines) {
+        java.util.Map<String, Object> part =
+                new java.util.LinkedHashMap<>();
+        part.put("text", geminiPrompt(headlines));
+        java.util.Map<String, Object> content =
+                new java.util.LinkedHashMap<>();
+        content.put("parts",
+                java.util.Collections.singletonList(part));
+        java.util.Map<String, Object> gen =
+                new java.util.LinkedHashMap<>();
+        gen.put("temperature", 0.2);
+        gen.put("maxOutputTokens", 4096L);
+        java.util.Map<String, Object> think =
+                new java.util.LinkedHashMap<>();
+        think.put("thinkingBudget", 0L); // no thinking needed
+        gen.put("thinkingConfig", think);
+        java.util.Map<String, Object> root =
+                new java.util.LinkedHashMap<>();
+        root.put("contents",
+                java.util.Collections.singletonList(content));
+        root.put("generationConfig", gen);
+        return JsonTree.write(root);
+    }
+    /** Replace headline text with short summaries when a key
+     *  is set. Age suffix (" · 2d ago") is kept. ANY failure
+     *  (no key, network, quota, bad reply) returns the
+     *  headlines unchanged -- summary never blocks news.
+     *  Background thread only (called from fetchNews). */
+    static List<Item> summarizeNews(Store s, List<Item> items) {
+        String key = geminiKey(s);
+        if (key.isEmpty() || items.isEmpty()) return items;
+        try {
+            List<String> headlines = new ArrayList<>();
+            List<String> suffixes = new ArrayList<>();
+            for (Item it : items) {
+                String t = stripLeadingEmoji(it.text);
+                String suffix = "";
+                java.util.regex.Matcher m = Pattern.compile(
+                        "^(.*)( \\u00B7 [0-9]+d ago)$").matcher(t);
+                if (m.matches()) {
+                    t = m.group(1); suffix = m.group(2);
+                }
+                headlines.add(t);
+                suffixes.add(suffix);
+            }
+            String reply = httpPostJson(
+                    "https://generativelanguage.googleapis.com"
+                    + "/v1beta/models/" + GEMINI_MODEL
+                    + ":generateContent",
+                    geminiRequestJson(headlines), key);
+            List<String> summaries = parseGeminiSummaries(
+                    geminiReplyText(reply), items.size());
+            List<Item> out = new ArrayList<>();
+            int applied = 0;
+            for (int i = 0; i < items.size(); i++) {
+                Item it = items.get(i);
+                String sum = summaries.get(i);
+                if (sum.isEmpty()) { out.add(it); continue; }
+                applied++;
+                out.add(new Item(it.kind,
+                        sum + suffixes.get(i),
+                        it.link, it.pubMs, it.source));
+            }
+            DebugLog.log("BROADCAST", "news summary gemini"
+                    + " applied=" + applied + "/"
+                    + items.size());
+            return applied > 0 ? out : items;
+        } catch (Throwable t) {
+            DebugLog.error("broadcast gemini summary", t);
+            return items;
+        }
+    }
+    /** POST JSON with the Gemini key header. Returns body on
+     *  HTTP 200, "" otherwise. Key is never logged. */
+    static String httpPostJson(String url, String body,
+                               String apiKey) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(15000);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type",
+                    "application/json");
+            conn.setRequestProperty("x-goog-api-key", apiKey);
+            conn.setRequestProperty("User-Agent",
+                    "ModernOverlayInfo-NewUI/"
+                    + Changelog.CURRENT_VERSION);
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            try (java.io.OutputStream os =
+                    conn.getOutputStream()) {
+                os.write(bytes);
+            }
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                DebugLog.log("BROADCAST",
+                        "news summary gemini http=" + code);
+                return "";
+            }
+            StringBuilder sb = new StringBuilder();
+            try (InputStream in = conn.getInputStream();
+                 BufferedReader r = new BufferedReader(
+                         new InputStreamReader(in,
+                                 StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    sb.append(line).append('\n');
+                    if (sb.length() > 256 * 1024) break;
+                }
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            DebugLog.error("broadcast gemini http", e);
+            return "";
+        } finally { if (conn != null) conn.disconnect(); }
     }
 
     // ---------- http ----------

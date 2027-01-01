@@ -22,8 +22,10 @@ import java.util.Set;
  * are flagged: import strips them unless the user explicitly
  * confirms including them, so importing someone else's file can
  * never silently re-enable root-precise reading or boot overlay.
- * API keys and grant state are deliberately absent from the table:
- * they never export and never import.
+ * Grant state is absent from the table. API keys are absent
+ * too, EXCEPT bc_gemini_key: the owner explicitly allowed API
+ * keys in settings export (2027-01-01), so the Gemini key
+ * exports/imports like a normal setting.
  */
 final class SettingsSchema {
     private SettingsSchema() {}
@@ -245,6 +247,9 @@ final class SettingsSchema {
         // bc_owm_key are deliberately absent (like lyrics keys):
         // they never export and never import.
         t.add(str("bc_weather_provider", 16));
+        // Gemini summary key: export/import allowed by owner
+        // decision 2027-01-01 (masked in UI, never logged).
+        t.add(str("bc_gemini_key", 256));
         // Banner text style (v1.1.18).
         t.add(integer("bc_text_color",
                 Integer.MIN_VALUE, Integer.MAX_VALUE));

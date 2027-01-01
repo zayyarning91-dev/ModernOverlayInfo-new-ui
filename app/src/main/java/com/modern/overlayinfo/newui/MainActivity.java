@@ -1057,6 +1057,56 @@ public class MainActivity extends Activity
         parent.addView(c, clp);
         return c;
     }
+    /** Card not yet attached (expandable-group detail). */
+    LinearLayout detailCard() {
+        LinearLayout c = Theme.col(this);
+        c.setBackground(Theme.panel(this, Theme.PANEL, 18, 0));
+        c.setPadding(Theme.dp(this, 12), Theme.dp(this, 9),
+                Theme.dp(this, 12), Theme.dp(this, 9));
+        return c;
+    }
+    /** ONE-line expandable group (same pattern as Settings
+     *  v1.1.17): icon badge + title + chevron panel header;
+     *  tap expands/collapses the detail card in place, no
+     *  page rebuild, scroll and live row refs keep working. */
+    void addExpandableGroup(LinearLayout page, String iconKind,
+                            String label, LinearLayout detail) {
+        detail.setVisibility(View.GONE);
+        LinearLayout head = Theme.row(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setMinimumHeight(Theme.dp(this,
+                UiFactory.MIN_TOUCH_DP));
+        head.setBackground(Theme.panel(this, Theme.PANEL, 20,
+                Theme.BORDER_SOFT));
+        head.setPadding(Theme.dp(this, 13), Theme.dp(this, 11),
+                Theme.dp(this, 13), Theme.dp(this, 11));
+        head.addView(iconBadge(iconKind));
+        TextView title = Theme.text(this, label, 15,
+                Theme.TEXT, true);
+        Theme.margins(title, this, 12, 0, 8, 0);
+        head.addView(title, Theme.lpW(this, 1));
+        final TextView chev = Theme.text(this, "\u203a", 20,
+                Theme.FAINT, false);
+        chev.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        head.addView(chev);
+        head.setOnClickListener(v -> {
+            boolean show = detail.getVisibility() != View.VISIBLE;
+            detail.setVisibility(show ? View.VISIBLE : View.GONE);
+            chev.setText(show ? "\u2304" : "\u203a");
+            head.setContentDescription(label + (show
+                    ? ", expanded" : ", collapsed"));
+        });
+        UiFactory.clickable(head, label + ", collapsed");
+        head.setForeground(UiFactory.rippleFg(this, 20));
+        LinearLayout.LayoutParams headLp = Theme.full();
+        headLp.setMargins(0, Theme.dp(this, 14), 0,
+                Theme.dp(this, 9));
+        page.addView(head, headLp);
+        LinearLayout.LayoutParams detailLp = Theme.full();
+        detailLp.setMargins(0, 0, 0, Theme.dp(this, 9));
+        page.addView(detail, detailLp);
+    }
     TextView pageTitle(LinearLayout page, String title, String sub) {
         LinearLayout titleRow = Theme.row(this);
         titleRow.addView(Theme.text(this, title, 20, Theme.TEXT, true), Theme.lpW(this, 1));
@@ -1539,8 +1589,8 @@ public class MainActivity extends Activity
                 Theme.dp(this, 18), Theme.dp(this, 14));
         page.addView(broadcastPreview, previewLp);
 
-        page.addView(sectionHead("CONTENT"));
-        LinearLayout content = card(page);
+        LinearLayout content = detailCard();
+        addExpandableGroup(page, "bell", "Content", content);
         content.addView(broadcastMasterRow());
         content.addView(broadcastSwitch("music",
                 "Prioritize lyric mode",
@@ -1575,8 +1625,8 @@ public class MainActivity extends Activity
         content.addView(broadcastSwitch("calendar", "Calendar",
                 "Upcoming events and reminders", "bc_calendar", true));
 
-        page.addView(sectionHead("LOCAL HOLIDAYS"));
-        LinearLayout hol = card(page);
+        LinearLayout hol = detailCard();
+        addExpandableGroup(page, "grid", "Local holidays", hol);
         final View[] stateRow = new View[1];
         java.util.function.Supplier<String> stateSub = () ->
                 Broadcast.subdivisionsOf(Broadcast.countryCode(store))
@@ -1641,8 +1691,8 @@ public class MainActivity extends Activity
                 }, syncLocalSubs);
         hol.addView(stateRow[0]);
 
-        page.addView(sectionHead("COUNT DAYS"));
-        LinearLayout cd = card(page);
+        LinearLayout cd = detailCard();
+        addExpandableGroup(page, "calendar", "Count days", cd);
         java.util.List<Broadcast.CountDay> cds =
                 Broadcast.countDays(store);
         if (cds.isEmpty())
@@ -1710,8 +1760,8 @@ public class MainActivity extends Activity
                             .setNegativeButton("Cancel", null).show();
                 }));
 
-        page.addView(sectionHead("CURRENT CONDITIONS"));
-        LinearLayout cond = card(page);
+        LinearLayout cond = detailCard();
+        addExpandableGroup(page, "temp", "Current conditions", cond);
         // Manual weather update (owner v1.10.9): bypasses the
         // refresh timer; sub shows last update / offline state.
         final View[] wxRow = new View[1];
@@ -1784,8 +1834,8 @@ public class MainActivity extends Activity
         cond.addView(broadcastSwitch("spark", "UV index", null,
                 "bc_cond_uv", true));
 
-        page.addView(sectionHead("NEWS KEYWORDS"));
-        LinearLayout news = card(page);
+        LinearLayout news = detailCard();
+        addExpandableGroup(page, "tag", "News keywords", news);
         java.util.List<String> kws = Broadcast.keywords(store);
         if (kws.isEmpty())
             news.addView(Theme.text(this,
@@ -1897,9 +1947,24 @@ public class MainActivity extends Activity
                     });
                 });
         news.addView(refreshRow[0]);
+        // Gemini summary key (owner 2027-01-01): masked,
+        // export allowed; saving re-fetches so summaries
+        // apply at once. No key = raw headlines.
+        final View[] geminiRow = new View[1];
+        java.util.function.Supplier<String> geminiSub = () ->
+                Broadcast.geminiKey(store).isEmpty()
+                        ? "No key set \u00B7 headlines shown as-is"
+                        : "Key set \u2713 \u00B7 short AI summary on";
+        geminiRow[0] = accessRow("spark", "Gemini API key",
+                geminiSub.get(),
+                v -> geminiKeyDialog(() -> {
+                    TextView sv = rowSub(geminiRow[0]);
+                    if (sv != null) sv.setText(geminiSub.get());
+                }));
+        news.addView(geminiRow[0]);
 
-        page.addView(sectionHead("CALENDAR"));
-        LinearLayout cal = card(page);
+        LinearLayout cal = detailCard();
+        addExpandableGroup(page, "calendar", "Calendar", cal);
         final java.util.List<Broadcast.CalInfo>[] calList =
                 new java.util.List[1];
         cal.addView(broadcastChoiceRow("calendar", "Calendar to show",
@@ -1943,8 +2008,8 @@ public class MainActivity extends Activity
                     store.putLong("bc_cal_at", 0);
                 }, null));
 
-        page.addView(sectionHead("PLAYBACK & LOCATION"));
-        LinearLayout play = card(page);
+        LinearLayout play = detailCard();
+        addExpandableGroup(page, "sliders", "Playback & location", play);
         play.addView(broadcastChoiceRow("clock", "Display duration",
                 () -> Broadcast.durationSec(store)
                         + "s · how long each item stays",
@@ -2044,8 +2109,8 @@ public class MainActivity extends Activity
                         ? "Granted" : "Tap to grant",
                 v -> requestBroadcastPermissions()));
 
-        page.addView(sectionHead("REFRESH INTERVAL"));
-        LinearLayout refresh = card(page);
+        LinearLayout refresh = detailCard();
+        addExpandableGroup(page, "refresh", "Refresh interval", refresh);
         refresh.addView(broadcastRefreshRow("Weather (current)",
                 "conditions", new int[]{1, 5, 10, 15, 30, 60}));
         refresh.addView(accessRow("refresh", "News refresh",
@@ -2057,8 +2122,8 @@ public class MainActivity extends Activity
                 "Full year cached once \u00B7 refetch on year/country change",
                 v -> toast("Holidays are cached for the year")));
 
-        page.addView(sectionHead("SHOW IN MODES"));
-        LinearLayout modesCard = card(page);
+        LinearLayout modesCard = detailCard();
+        addExpandableGroup(page, "grid", "Show in modes", modesCard);
         store.loadModes();
         for (Store.Mode m : store.modes) {
             final Store.Mode mode = m;
@@ -2071,12 +2136,15 @@ public class MainActivity extends Activity
         // The add-tile row lives in Settings > Quick Settings
         // tiles only (no duplicate row here).
         TextView note = Theme.text(this,
-                "Current conditions are live values, never forecast, "
-                + "combined into one item. Holidays show only on "
-                + "the day itself. News is fresh last-24h, fetched "
-                + "once a day, long items roll inside the slot; tap "
-                + "opens the story. Prioritize lyric mode stops banner work while lyrics "
-                + "show and stops all work when OFF or screen off.", 12, Theme.FAINT, false);
+                "Tap a group to expand it. Conditions are live "
+                + "values, never forecast, one per banner slot. "
+                + "Holidays show only on the day itself and keep "
+                + "showing offline. News is fetched once a day "
+                + "and shown for that day (short Gemini summary "
+                + "when a key is set); if the daily fetch or "
+                + "weather cannot load, the offline icon shows "
+                + "instead. Prioritize lyric mode stops banner "
+                + "work while lyrics show.", 12, Theme.FAINT, false);
         Theme.margins(note, this, 4, 0, 4, 14);
         page.addView(note);
     }
@@ -2583,6 +2651,43 @@ public class MainActivity extends Activity
                     store.putLong("bc_conditions_at", 0);
                     Broadcast.refreshWeatherAsync(this, store, null);
                     showSubPage("broadcast");
+                })
+                .setNegativeButton("Cancel", null).create();
+        if (dialog.getWindow() != null)
+            dialog.getWindow().addFlags(
+                    WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+    }
+    /** Gemini key entry: masked, never prefilled/shown.
+     *  Empty Save keeps the existing key; Clear removes it
+     *  (headlines return). Saving/clearing re-fetches news
+     *  so summaries apply at once. Export includes this key
+     *  by owner decision 2027-01-01. */
+    void geminiKeyDialog(Runnable onChanged) {
+        String existing = Broadcast.geminiKey(store);
+        EditText input = new EditText(this);
+        input.setHint(existing.isEmpty() ? "Gemini API key"
+                : "Enter new key to replace");
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Gemini API key")
+                .setMessage(Lyrics.maskedKeyState(existing)
+                        + " \u00B7 Free key from Google AI Studio. "
+                        + "News headlines become a short 1-line "
+                        + "summary. Included in settings export.")
+                .setView(input)
+                .setPositiveButton("Save", (d, w) -> {
+                    store.putStr("bc_gemini_key",
+                            Lyrics.resolveKeySave(existing,
+                                    input.getText().toString()));
+                    Broadcast.refreshNewsAsync(this, store, null);
+                    if (onChanged != null) onChanged.run();
+                })
+                .setNeutralButton("Clear", (d, w) -> {
+                    store.putStr("bc_gemini_key", "");
+                    Broadcast.refreshNewsAsync(this, store, null);
+                    if (onChanged != null) onChanged.run();
                 })
                 .setNegativeButton("Cancel", null).create();
         if (dialog.getWindow() != null)
