@@ -1427,6 +1427,16 @@ final class Broadcast {
             }
             if (!text.isEmpty()) {
                 lastConditionsProvider = provider;
+                // Rain now comes from RainViewer radar (real
+                // reflectivity at the exact location); the
+                // provider supplies temp/feels/etc. Radar
+                // failure keeps the provider rain part as-is.
+                if (conditionOn(s, "rain")) {
+                    String radarRain = fetchRainViewerRain(lat, lon);
+                    if (radarRain != null)
+                        text = replaceConditionPart(
+                                text, "rain", radarRain);
+                }
                 return text;
             }
             if (order.size() > 1)
@@ -1472,6 +1482,124 @@ final class Broadcast {
             return encodeConditionParts(parts);
         }
         return fetchConditionsOpenMeteo(s, lat, lon);
+    }
+    /** Replace one part in the structured conditions cache
+     *  text, keeping order; adds it first when absent. Pure. */
+    static String replaceConditionPart(String encoded, String kind,
+                                       String value) {
+        java.util.LinkedHashMap<String, String> parts =
+                new java.util.LinkedHashMap<>();
+        if (encoded != null)
+            for (String line : encoded.split("\n")) {
+                int eq = line.indexOf('=');
+                if (eq > 0) parts.put(line.substring(0, eq),
+                        line.substring(eq + 1));
+            }
+        java.util.LinkedHashMap<String, String> out =
+                new java.util.LinkedHashMap<>();
+        out.put(kind, value);
+        for (java.util.Map.Entry<String, String> e
+                : parts.entrySet())
+            if (!kind.equals(e.getKey()))
+                out.put(e.getKey(), e.getValue());
+        // Rain stays first (display order), other kinds keep
+        // their existing relative order after it.
+        return encodeConditionParts(out);
+    }
+    /** Rain now from RainViewer radar, or null to fall back to
+     *  the provider rain part (manifest/tile/coverage failure,
+     *  stale frame, or no radar coverage at the location --
+     *  never a guessed No rain). Attribution: rainviewer.com. */
+    private static String fetchRainViewerRain(String latS,
+                                              String lonS) {
+        try {
+            double lat = Double.parseDouble(latS);
+            double lon = Double.parseDouble(lonS);
+            RainViewer.Frame frame = RainViewer.latestFrame(
+                    httpGet(RainViewer.MANIFEST_URL));
+            long nowSec = System.currentTimeMillis() / 1000;
+            if (!RainViewer.frameFresh(frame, nowSec)) {
+                DebugLog.log("BROADCAST", "rain radar fallback"
+                        + " source=rainviewer.com reason="
+                        + (frame == null ? "manifest"
+                                : "stale-frame ageSec="
+                                        + (nowSec - frame.timeSec)));
+                return null;
+            }
+            int[] tp = RainViewer.tilePixel(lat, lon);
+            Integer cov = tilePixelArgb(
+                    RainViewer.coverageUrl(frame, tp[0], tp[1]),
+                    tp[2], tp[3]);
+            if (cov == null || !RainViewer.hasCoverage(cov)) {
+                DebugLog.log("BROADCAST", "rain radar fallback"
+                        + " source=rainviewer.com reason="
+                        + (cov == null ? "coverage-fetch"
+                                : "no-coverage"));
+                return null;
+            }
+            Integer px = tilePixelArgb(
+                    RainViewer.tileUrl(frame, tp[0], tp[1]),
+                    tp[2], tp[3]);
+            if (px == null) {
+                DebugLog.log("BROADCAST", "rain radar fallback"
+                        + " source=rainviewer.com reason=tile-fetch");
+                return null;
+            }
+            int dbz = RainViewer.pixelDbz(px);
+            String text = RainViewer.rainText(dbz);
+            DebugLog.log("BROADCAST", "rain radar"
+                    + " source=rainviewer.com dbz="
+                    + (dbz == Integer.MIN_VALUE ? "none" : dbz)
+                    + " raining=" + RainViewer.raining(dbz)
+                    + " text=\"" + text + "\" frameAgeSec="
+                    + (nowSec - frame.timeSec));
+            return text;
+        } catch (Throwable t) {
+            DebugLog.log("BROADCAST", "rain radar fallback"
+                    + " source=rainviewer.com reason="
+                    + t.getClass().getSimpleName());
+            return null;
+        }
+    }
+    /** One pixel from a PNG tile, or null on any failure. */
+    private static Integer tilePixelArgb(String url, int px,
+                                         int py) {
+        byte[] png = httpGetBytes(url);
+        if (png == null) return null;
+        android.graphics.Bitmap bmp = android.graphics
+                .BitmapFactory.decodeByteArray(png, 0, png.length);
+        if (bmp == null) return null;
+        try {
+            if (px >= bmp.getWidth() || py >= bmp.getHeight())
+                return null;
+            return bmp.getPixel(px, py);
+        } finally { bmp.recycle(); }
+    }
+    static byte[] httpGetBytes(String url) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(8000);
+            conn.setRequestProperty("User-Agent",
+                    "ModernOverlayInfo-NewUI/"
+                            + Changelog.CURRENT_VERSION);
+            if (conn.getResponseCode() != 200) return null;
+            java.io.ByteArrayOutputStream out =
+                    new java.io.ByteArrayOutputStream();
+            try (InputStream in = conn.getInputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    if (out.size() > 512 * 1024) return null;
+                }
+            }
+            return out.toByteArray();
+        } catch (Exception e) {
+            DebugLog.error("broadcast http bytes", e);
+            return null;
+        } finally { if (conn != null) conn.disconnect(); }
     }
     private static String fetchConditionsOpenMeteo(Store s,
                                                    String lat,

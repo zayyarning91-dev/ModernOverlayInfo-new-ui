@@ -649,13 +649,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.22-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.23-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog twenty-four entries so far",Changelog.entries().size()==24);
+        ok("changelog twenty-five entries so far",Changelog.entries().size()==25);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.22-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.23-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -880,7 +880,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.22-beta"));
+            &&Changelog.latestVersion().equals("v1.1.23-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2799,7 +2799,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 24",build6.contains("VERSION_CODE=24"));
+            ok("version code 25",build6.contains("VERSION_CODE=25"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2889,11 +2889,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.22-beta")
-                    &&build192.contains("VERSION_CODE=24")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.23-beta")
+                    &&build192.contains("VERSION_CODE=25")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.22-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.23-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -3980,6 +3980,61 @@ public class DebugTests {
                     &&!Broadcast.isRainText("No rain")
                     &&Broadcast.clampOfflineIconDp(999)==64
                     &&Broadcast.clampOfflineIconDp(1)==12);
+                // v1.1.23 RainViewer radar rain.
+                {
+                    RainViewer.Frame fr=RainViewer.latestFrame(
+                        "{\"host\":\"https://tilecache.rainviewer.com\","
+                        +"\"radar\":{\"past\":["
+                        +"{\"time\":1000,\"path\":\"/v2/radar/aaa\"},"
+                        +"{\"time\":1600,\"path\":\"/v2/radar/bbb\"}]}}");
+                    ok("rainviewer manifest latest frame",
+                        fr!=null&&fr.timeSec==1600
+                        &&fr.path.equals("/v2/radar/bbb")
+                        &&RainViewer.frameFresh(fr,2000)
+                        &&!RainViewer.frameFresh(fr,1600+31*60)
+                        &&RainViewer.latestFrame("junk")==null
+                        &&RainViewer.latestFrame(
+                            "{\"host\":\"http://x\",\"radar\":"
+                            +"{\"past\":[]}}")==null);
+                    int[] tp=RainViewer.tilePixel(1.6,103.66);
+                    ok("rainviewer tile pixel senai",
+                        tp[0]==100&&tp[1]==63&&tp[2]==219&&tp[3]==110
+                        &&RainViewer.tileUrl(fr,tp[0],tp[1]).equals(
+                            "https://tilecache.rainviewer.com"
+                            +"/v2/radar/bbb/256/7/100/63/2/0_0.png")
+                        &&RainViewer.coverageUrl(fr,tp[0],tp[1])
+                            .contains("/v2/coverage/0/256/7/100/63/"));
+                    ok("rainviewer pixel dbz",
+                        RainViewer.pixelDbz(0)==Integer.MIN_VALUE
+                        &&RainViewer.pixelDbz(0xff00a3e0)==20
+                        &&RainViewer.pixelDbz(0xffffee00)==35
+                        &&RainViewer.pixelDbz(0xffc10000)==50
+                        &&RainViewer.pixelDbz(0x96cec087)<15
+                        &&!RainViewer.raining(
+                            RainViewer.pixelDbz(0x96cec087))
+                        &&RainViewer.raining(15));
+                    ok("rainviewer rain text honest",
+                        RainViewer.rainText(Integer.MIN_VALUE)
+                            .equals("No rain")
+                        &&RainViewer.rainText(14).equals("No rain")
+                        &&RainViewer.rainText(20).equals("Light rain")
+                        &&RainViewer.rainText(35)
+                            .equals("Moderate rain")
+                        &&RainViewer.rainText(45).equals("Heavy rain")
+                        &&RainViewer.rainText(55)
+                            .equals("Very heavy rain")
+                        &&RainViewer.hasCoverage(0x00ffffff)
+                        &&!RainViewer.hasCoverage(0xff000000));
+                    eq("rainviewer replace rain part",
+                        Broadcast.replaceConditionPart(
+                            "rain=Light rain 0.8mm\nfeels=Feels 33\u00B0C",
+                            "rain","No rain"),
+                        "rain=No rain\nfeels=Feels 33\u00B0C");
+                    ok("rainviewer attribution ui+debug",
+                        main.contains("Live radar by RainViewer")
+                        &&bc.contains("source=rainviewer.com")
+                        &&bc.contains("fetchRainViewerRain"));
+                }
                 ok("res bg fg fold",ResourceStats.foldSpan(100,1000,5000,50,2000,-3000)[0]==150
                     &&ResourceStats.foldSpan(100,1000,5000,50,2000,-3000)[2]==2000);
                 ok("bc v1109 manual weather + offline dish",

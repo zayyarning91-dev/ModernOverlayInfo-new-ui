@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 24. */
-    static final String CURRENT_VERSION = "1.1.22-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 25. */
+    static final String CURRENT_VERSION = "1.1.23-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Rain now comes from RainViewer live radar (real reflectivity at your exact location, free public API, no key) instead of the weather provider model -- the provider still supplies temperature, feels-like and the rest. Weak echo under 15 dBZ honestly reads No rain, and if the radar is unavailable, stale, or has no coverage at your location, the provider rain value is used as before. Radar by RainViewer (rainviewer.com)",
+            "v1.1.23-beta, versionCode 25; APK name ends with -new-ui"),
+        new Entry("v1.1.22-beta",
             "Gemini summary fixed: the old gemini-2.5-flash model was retired for new users (HTTP 404 in the debug log), so summaries now use Google's replacement gemini-3.5-flash-lite; a failed summary now logs the redacted error reason",
             "Weather refreshes the moment the connection returns after an offline failure -- no waiting for the refresh interval, and the offline icon clears as soon as the fresh weather loads",
             "v1.1.22-beta, versionCode 24; APK name ends with -new-ui"),

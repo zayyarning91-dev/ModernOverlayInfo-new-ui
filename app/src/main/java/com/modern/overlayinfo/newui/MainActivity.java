@@ -1827,7 +1827,8 @@ public class MainActivity extends Activity
                 "bc_cond_humidity", true));
         cond.addView(broadcastSwitch("spark", "Air quality (AQI)", null,
                 "bc_cond_aqi", true));
-        cond.addView(broadcastSwitch("wave", "Rain now", null,
+        cond.addView(broadcastSwitch("wave", "Rain now",
+                "Live radar by RainViewer",
                 "bc_cond_rain", true));
         cond.addView(broadcastSwitch("wave", "Wind", null,
                 "bc_cond_wind", true));
