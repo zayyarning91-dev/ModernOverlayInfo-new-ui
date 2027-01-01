@@ -649,13 +649,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.24-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.25-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog twenty-six entries so far",Changelog.entries().size()==26);
+        ok("changelog twenty-seven entries so far",Changelog.entries().size()==27);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.24-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.25-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -880,7 +880,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.24-beta"));
+            &&Changelog.latestVersion().equals("v1.1.25-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2799,7 +2799,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 26",build6.contains("VERSION_CODE=26"));
+            ok("version code 27",build6.contains("VERSION_CODE=27"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2889,11 +2889,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.24-beta")
-                    &&build192.contains("VERSION_CODE=26")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.25-beta")
+                    &&build192.contains("VERSION_CODE=27")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.24-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.25-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -5582,7 +5582,129 @@ public class DebugTests {
                 ok("lyric refactor source readable "+e,false);
             }
         }
+
+        v1125Tests();
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
     }
+    static void v1125Tests() {
+        // v1.1.25 Method 2 + before/after log + .md share.
+        {
+            String html="<html><head><style>.x{}</style>"
+                +"<script>evil()</script></head><body>"
+                +"<nav>Menu links here</nav>"
+                +"<article><p>"+("Real story body text here. ".repeat(10))
+                +"</p><p>Second &amp; final &quot;para&quot; &#8212; done.</p></article>"
+                +"<footer>Copyright junk</footer></body></html>";
+            String art=Broadcast.extractArticleText(html);
+            ok("article extract body",art.contains("Real story body")
+                &&art.contains("Second & final \"para\"")
+                &&!art.contains("evil")&&!art.contains("Menu links")
+                &&!art.contains("Copyright junk")
+                &&!art.contains("<p>"));
+            eq("article extract garbage",
+                Broadcast.extractArticleText(""),"");
+            eq("article extract null",
+                Broadcast.extractArticleText(null),"");
+            String big=Broadcast.extractArticleText(
+                "<article><p>"+"word ".repeat(2000)+"</p></article>");
+            ok("article extract capped",
+                big.length()<=Broadcast.ARTICLE_MAX_CHARS);
+            eq("rss description cleaned",
+                Broadcast.cleanRssDescription(
+                    "&lt;p&gt;Snippet &amp; more&lt;/p&gt;"),
+                "Snippet & more");
+            java.util.List<Broadcast.Item> rss=
+                Broadcast.parseRssAll("<rss><channel><item>"
+                +"<title>Head - S</title><link>https://x.test/a</link>"
+                +"<description>&lt;p&gt;Desc text&lt;/p&gt;</description>"
+                +"<pubDate>Sat, 26 Dec 2026 10:00:00 GMT</pubDate>"
+                +"</item></channel></rss>",6);
+            eq("rss description preserved",
+                rss.get(0).description,"Desc text");
+            String longArt="a".repeat(200);
+            eq("fallback article",Broadcast.summarySourceKind(
+                longArt,"rss text","Head"),"article");
+            eq("fallback rss",Broadcast.summarySourceKind(
+                "short","rss text","Head"),"rss");
+            eq("fallback rss dup headline",
+                Broadcast.summarySourceKind("","Head","Head"),
+                "headline");
+            eq("fallback headline",Broadcast.summarySourceKind(
+                "","","Head"),"headline");
+            eq("fallback context rss",Broadcast.summaryContext(
+                "","rss text","Head"),"rss text");
+            ok("http link gate",Broadcast.isHttpLink("https://x.test")
+                &&Broadcast.isHttpLink("http://x.test")
+                &&!Broadcast.isHttpLink("file:///etc/passwd")
+                &&!Broadcast.isHttpLink("javascript:alert(1)"));
+            eq("clip for log",Broadcast.clipForLog(
+                "a\nb\rc  d",140),"a b c d");
+            ok("gemini prompt context",
+                Broadcast.geminiPrompt(
+                    java.util.Arrays.asList("Head"),
+                    java.util.Arrays.asList("Article body"))
+                    .contains("Context: Article body")
+                &&Broadcast.geminiPrompt(
+                    java.util.Arrays.asList("Head"),
+                    java.util.Arrays.asList("Head"))
+                    .indexOf("Context:")<0);
+            // ShareProvider traversal rejection (pure resolve).
+            java.io.File cache=new java.io.File(
+                System.getProperty("java.io.tmpdir"),
+                "moi-share-test");
+            ok("share resolve ok",ShareProvider.resolveShareFile(
+                cache,"log.md")!=null);
+            ok("share resolve traversal",
+                ShareProvider.resolveShareFile(cache,"../log.md")==null
+                &&ShareProvider.resolveShareFile(cache,"a/b.md")==null
+                &&ShareProvider.resolveShareFile(cache,"a\\b.md")==null
+                &&ShareProvider.resolveShareFile(cache,"")==null
+                &&ShareProvider.resolveShareFile(cache,null)==null);
+            try {
+                String bc=new String(java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/"
+                    +"overlayinfo/newui/Broadcast.java")),"UTF-8");
+                String seg=bc.substring(
+                    bc.indexOf("news summary ["),
+                    bc.indexOf("news summary gemini\""));
+                ok("gemini before after log gated",
+                    bc.contains("if (DebugLog.enabled())")
+                    &&seg.contains("src=")
+                    &&seg.contains("orig=\\\"")
+                    &&seg.contains("gemini=\\\"")
+                    &&seg.contains("clipForLog(headlines.get(i), 140)")
+                    &&!seg.contains("key")
+                    &&!seg.contains("geminiKey"));
+                String manifest=new String(
+                    java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get(
+                    "app/src/main/AndroidManifest.xml")),"UTF-8");
+                String main=new String(
+                    java.nio.file.Files.readAllBytes(
+                    java.nio.file.Paths.get("app/src/main/java/com/modern/"
+                    +"overlayinfo/newui/MainActivity.java")),"UTF-8");
+                ok("share provider manifest",
+                    manifest.contains(".ShareProvider")
+                    &&manifest.contains(
+                        "com.modern.overlayinfo.newui.share")
+                    &&manifest.contains(
+                        "android:grantUriPermissions=\"true\""));
+                int sp=manifest.indexOf(".ShareProvider");
+                ok("share provider not exported",
+                    manifest.substring(sp,sp+300)
+                        .contains("android:exported=\"false\""));
+                ok("share md intent wired",
+                    main.contains("shareDebugMd()")
+                    &&main.contains("Intent.EXTRA_STREAM")
+                    &&main.contains(
+                        "FLAG_GRANT_READ_URI_PERMISSION")
+                    &&main.contains("ClipData.newRawUri")
+                    &&main.contains("exportDebugMd()"));
+            } catch (Exception e) {
+                ok("v1.1.25 source readable "+e,false);
+            }
+        }
+    }
+
 }

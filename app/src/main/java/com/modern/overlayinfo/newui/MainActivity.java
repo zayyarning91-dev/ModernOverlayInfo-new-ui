@@ -3128,14 +3128,8 @@ public class MainActivity extends Activity
         copy.setPadding(Theme.dp(this, 10), Theme.dp(this, 11),
                 Theme.dp(this, 10), Theme.dp(this, 11));
         actions.addView(copy, actLp());
-        TextView share = Theme.pillButton(this, "Share", false, v -> {
-            DebugLog.flush();
-            Intent i = new Intent(Intent.ACTION_SEND);
-            i.setType("text/plain");
-            i.putExtra(Intent.EXTRA_SUBJECT, "ModernOverlayInfo New UI debug log");
-            i.putExtra(Intent.EXTRA_TEXT, debugReportText());
-            startActivity(Intent.createChooser(i, "Share debug log"));
-        });
+        TextView share = Theme.pillButton(this, "Share", false,
+                v -> shareDebugMd());
         share.setPadding(Theme.dp(this, 10), Theme.dp(this, 11),
                 Theme.dp(this, 10), Theme.dp(this, 11));
         actions.addView(share, actLp());
@@ -3454,6 +3448,61 @@ public class MainActivity extends Activity
         lp.setMargins(Theme.dp(this, 48), Theme.dp(this, 2), 0, Theme.dp(this, 2));
         d.setLayoutParams(lp);
         return d;
+    }
+    /** Share the debug log directly as a .md file (v1.1.25):
+     *  same content as Export, written to the share cache on
+     *  the disk thread (old cached files deleted first so the
+     *  cache never grows), then ACTION_SEND with a read grant
+     *  for ShareProvider's URI. Redaction rules are inside
+     *  debugReportText(), unchanged. */
+    void shareDebugMd() {
+        DebugLog.flush();
+        final String filename = DebugLog.exportFileName(
+                appVersionName(), new java.util.Date());
+        final String text = debugReportText();
+        boolean queued = Exec.disk(() -> {
+            try {
+                java.io.File dir = new java.io.File(
+                        getCacheDir(), ShareProvider.DIR);
+                if (!dir.exists() && !dir.mkdirs())
+                    throw new java.io.IOException("no share dir");
+                java.io.File[] old = dir.listFiles();
+                if (old != null)
+                    for (java.io.File f : old) f.delete();
+                java.io.File out = ShareProvider.resolveShareFile(
+                        getCacheDir(), filename);
+                if (out == null)
+                    throw new java.io.IOException("bad name");
+                try (java.io.FileOutputStream fos =
+                        new java.io.FileOutputStream(out)) {
+                    fos.write(text.getBytes(
+                            StandardCharsets.UTF_8));
+                }
+                runOnUiThread(() -> {
+                    try {
+                        Uri uri = Uri.parse("content://"
+                                + getPackageName() + ".share/"
+                                + Uri.encode(filename));
+                        Intent i = new Intent(Intent.ACTION_SEND);
+                        i.setType("text/markdown");
+                        i.putExtra(Intent.EXTRA_STREAM, uri);
+                        i.putExtra(Intent.EXTRA_SUBJECT, filename);
+                        i.setClipData(ClipData.newRawUri(
+                                filename, uri));
+                        i.addFlags(Intent
+                                .FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(i,
+                                "Share debug log"));
+                    } catch (Exception e) {
+                        toast("Share failed: no app found");
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() ->
+                        toast("Share failed: could not write log"));
+            }
+        });
+        if (!queued) toast("Share failed: busy, try again");
     }
     /** Export debug log as .md via system file picker. */
     void exportDebugMd() {

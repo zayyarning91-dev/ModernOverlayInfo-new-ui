@@ -109,6 +109,12 @@
             </intent-filter>
         </receiver>
 
+        <provider android:name=".ShareProvider"
+            android:authorities="com.modern.overlayinfo.newui.share"
+            android:enabled="true"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <provider android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="com.modern.overlayinfo.newui.shizuku"
             android:enabled="true"

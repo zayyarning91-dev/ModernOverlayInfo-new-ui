@@ -231,6 +231,8 @@ final class Broadcast {
         final String kind, text, link;
         final long pubMs; // news publish time, 0 = not news
         final String source; // news publisher, "" otherwise
+        final String description; // RSS snippet, "" otherwise;
+        // transient only: never written to the news cache
         Item(String kind, String text, String link) {
             this(kind, text, link, 0);
         }
@@ -239,10 +241,16 @@ final class Broadcast {
         }
         Item(String kind, String text, String link, long pubMs,
              String source) {
+            this(kind, text, link, pubMs, source, "");
+        }
+        Item(String kind, String text, String link, long pubMs,
+             String source, String description) {
             this.kind = kind; this.text = text;
             this.link = link == null ? "" : link;
             this.pubMs = pubMs;
             this.source = source == null ? "" : source;
+            this.description = description == null ? ""
+                    : description;
         }
         @Override public boolean equals(Object o) {
             return o instanceof Item && text.equals(((Item) o).text);
@@ -1355,7 +1363,7 @@ final class Broadcast {
                     // fetch attempt (radio burn) while offline.
                     s.putBool("bc_news_offline", true);
                 } else {
-                    refreshNewsNow(s, now);
+                    refreshNewsNow(ctx, s, now);
                 }
             }
             if (contentOn(s, "malaysia")) {
@@ -2474,19 +2482,19 @@ final class Broadcast {
      *  only. Returns headline count, -1 network failure (old
      *  cache kept), -2 nothing to fetch. New cache replaces the
      *  old even when empty (no fresh headline = old deleted). */
-    static int refreshNewsNow(Store s, long nowMs) {
+    static int refreshNewsNow(Context ctx, Store s, long nowMs) {
         if (!NEWS_IN_FLIGHT.compareAndSet(false, true)) {
             DebugLog.log("BROADCAST",
                     "news fetch skip in-flight");
             return 0; // a fetch is already running; not an error
         }
-        try { return refreshNewsInner(s, nowMs); }
+        try { return refreshNewsInner(ctx, s, nowMs); }
         finally { NEWS_IN_FLIGHT.set(false); }
     }
-    private static int refreshNewsInner(Store s, long nowMs) {
+    private static int refreshNewsInner(Context ctx, Store s, long nowMs) {
         lastNewsAttemptAt = nowMs;
         if (!contentOn(s, "news") || keywords(s).isEmpty()) return -2;
-        String text = fetchNews(s, nowMs);
+        String text = fetchNews(ctx, s, nowMs);
         if (text == null) {
             s.putBool("bc_news_offline", true);
             DebugLog.log("BROADCAST",
@@ -2527,7 +2535,7 @@ final class Broadcast {
             try {
                 do {
                     try {
-                        n = refreshNewsNow(s,
+                        n = refreshNewsNow(ctx, s,
                                 System.currentTimeMillis());
                     } catch (Throwable e) {
                         DebugLog.error("broadcast news refresh", e);
@@ -2555,7 +2563,7 @@ final class Broadcast {
     static boolean newsDeadlineExceeded(long startMs, long nowMs) {
         return nowMs - startMs >= NEWS_FETCH_DEADLINE_MS;
     }
-    static String fetchNews(Store s, long nowMs) {
+    static String fetchNews(Context ctx, Store s, long nowMs) {
         List<Item> all = new ArrayList<>();
         boolean anyOk = false;
         int perKeyword = newsPerKeyword(s);
@@ -2612,7 +2620,7 @@ final class Broadcast {
         // Owner 2027-01-01: short AI 1-line summary instead
         // of the raw headline when a Gemini key is set.
         // No key / any failure = headline unchanged.
-        fresh = summarizeNews(s, fresh);
+        fresh = summarizeNews(ctx, s, fresh);
         StringBuilder out = new StringBuilder();
         for (Item it : fresh) {
             if (out.length() > 0) out.append('\n');
@@ -2648,7 +2656,8 @@ final class Broadcast {
                     stripLeadingEmoji(it.text)
                             .replaceAll(" \u00B7 [0-9]+d ago$", "")
                             + ageSuffix(it.pubMs, nowMs),
-                    it.link, it.pubMs, it.source));
+                    it.link, it.pubMs, it.source,
+                    it.description));
         }
         return out;
     }
@@ -2731,9 +2740,11 @@ final class Broadcast {
             if (title.isEmpty()) continue;
             String source = headlineSource(title);
             title = cleanHeadline(title);
+            String description = cleanRssDescription(
+                    xmlTag(body, "description"));
             if (!title.isEmpty())
                 out.add(new Item("news", newsText(title),
-                        link, pub, source));
+                        link, pub, source, description));
         }
         return out;
     }
@@ -2897,6 +2908,200 @@ final class Broadcast {
     }
 
 
+
+    // ---------- Method 2: article context for Gemini ----------
+    static final int ARTICLE_MAX_CHARS = 2500;
+    static final int ARTICLE_MIN_CHARS = 120;
+    static final long ARTICLE_BUDGET_MS = 25000L;
+    /** RSS <description> -> plain snippet. Pure. */
+    static String cleanRssDescription(String raw) {
+        if (raw == null) return "";
+        // Feeds escape the HTML itself (&lt;p&gt; in CDATA)
+        // as often as embedding it: decode first, then strip.
+        String t = stripHtml(decodeHtmlEntities(raw));
+        return t.length() > 1000 ? t.substring(0, 1000).trim() : t;
+    }
+    /** HTML -> readable text: drop script/style/nav/footer/
+     *  header/aside/form/noscript/svg, prefer <article> then
+     *  <p> text, decode entities, collapse space, cap chars.
+     *  Garbage/empty in = empty out. Pure. */
+    static String extractArticleText(String html) {
+        if (html == null || html.trim().isEmpty()) return "";
+        String h = html.replaceAll("(?s)<!--.*?-->", " ");
+        for (String tag : new String[]{"script", "style", "nav",
+                "footer", "header", "aside", "form", "noscript",
+                "svg", "iframe", "button", "select", "textarea"})
+            h = h.replaceAll("(?is)<" + tag + "\\b[^>]*>.*?</"
+                    + tag + "\\s*>", " ");
+        String body = joinTagText(h, "article");
+        if (body.length() < ARTICLE_MIN_CHARS)
+            body = joinTagText(h, "p");
+        if (body.length() < ARTICLE_MIN_CHARS) body = stripHtml(h);
+        if (body.length() > ARTICLE_MAX_CHARS)
+            body = body.substring(0, ARTICLE_MAX_CHARS).trim();
+        return body;
+    }
+    private static String joinTagText(String html, String tag) {
+        StringBuilder sb = new StringBuilder();
+        Matcher m = Pattern.compile("(?is)<" + tag
+                + "\\b[^>]*>(.*?)</" + tag + "\\s*>")
+                .matcher(html);
+        while (m.find()) {
+            String t = stripHtml(m.group(1));
+            if (t.length() < 40) continue; // captions/boilerplate
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(t);
+            if (sb.length() >= ARTICLE_MAX_CHARS) break;
+        }
+        return sb.toString().trim();
+    }
+    /** Tags out, entities decoded, whitespace collapsed. Pure. */
+    static String stripHtml(String html) {
+        if (html == null) return "";
+        String t = html.replaceAll("(?i)<br\\s*/?>", " ")
+                .replaceAll("(?i)</(p|div|li|h[1-6]|tr)>", " ")
+                .replaceAll("<[^>]+>", " ");
+        t = decodeHtmlEntities(t);
+        return t.replaceAll("\\s+", " ").trim();
+    }
+    static String decodeHtmlEntities(String t) {
+        if (t == null) return "";
+        StringBuilder sb = new StringBuilder();
+        Matcher m = Pattern.compile(
+                "&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);").matcher(t);
+        int last = 0;
+        while (m.find()) {
+            sb.append(t, last, m.start());
+            String e = m.group(1);
+            String rep = null;
+            try {
+                if (e.startsWith("#x") || e.startsWith("#X"))
+                    rep = new String(Character.toChars(
+                            Integer.parseInt(e.substring(2), 16)));
+                else if (e.startsWith("#"))
+                    rep = new String(Character.toChars(
+                            Integer.parseInt(e.substring(1))));
+            } catch (Exception ignored) {}
+            if (rep == null) {
+                switch (e.toLowerCase(Locale.US)) {
+                    case "amp": rep = "&"; break;
+                    case "lt": rep = "<"; break;
+                    case "gt": rep = ">"; break;
+                    case "quot": rep = "\""; break;
+                    case "apos": case "#39": rep = "'"; break;
+                    case "nbsp": rep = " "; break;
+                    case "hellip": rep = "\u2026"; break;
+                    case "mdash": rep = "\u2014"; break;
+                    case "ndash": rep = "\u2013"; break;
+                    case "rsquo": case "lsquo": rep = "'"; break;
+                    case "rdquo": case "ldquo": rep = "\""; break;
+                    default: rep = " "; break;
+                }
+            }
+            sb.append(rep);
+            last = m.end();
+        }
+        sb.append(t.substring(last));
+        return sb.toString();
+    }
+    /** Fallback chain kind: article -> rss -> headline. Pure. */
+    static String summarySourceKind(String article, String rss,
+                                    String headline) {
+        if (article != null
+                && article.trim().length() >= ARTICLE_MIN_CHARS)
+            return "article";
+        if (rss != null && !rss.trim().isEmpty()
+                && !normalizeHeadline(rss)
+                        .equals(normalizeHeadline(
+                                headline == null ? "" : headline)))
+            return "rss";
+        return "headline";
+    }
+    static String summaryContext(String article, String rss,
+                                 String headline) {
+        String kind = summarySourceKind(article, rss, headline);
+        if ("article".equals(kind)) return article.trim();
+        if ("rss".equals(kind)) return rss.trim();
+        return headline == null ? "" : headline;
+    }
+    /** One clean log line fragment: no CR/LF, capped. Pure.
+     *  Never used on the API key or the article body. */
+    static String clipForLog(String text, int max) {
+        if (text == null) return "";
+        String t = text.replace('\n', ' ').replace('\r', ' ')
+                .replaceAll("\\s+", " ").trim();
+        return t.length() > max ? t.substring(0, max) : t;
+    }
+    static boolean isHttpLink(String link) {
+        if (link == null) return false;
+        String l = link.trim().toLowerCase(Locale.US);
+        return l.startsWith("http://") || l.startsWith("https://");
+    }
+    /** Fetch one article page and extract readable text.
+     *  http/https only (redirects re-validated), short
+     *  timeouts, bounded read. "" on ANY failure -- summary
+     *  context must never block news. Background only. */
+    static String fetchArticleText(String link, long deadlineMs) {
+        String url = link == null ? "" : link.trim();
+        for (int hop = 0; hop <= 5; hop++) {
+            if (!isHttpLink(url)
+                    || System.currentTimeMillis() >= deadlineMs)
+                return "";
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection)
+                        new URL(url).openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(3000);
+                conn.setReadTimeout(4000);
+                conn.setRequestProperty("User-Agent",
+                        "Mozilla/5.0 (Linux; Android) "
+                        + "ModernOverlayInfo-NewUI/"
+                        + Changelog.CURRENT_VERSION);
+                conn.setRequestProperty("Accept",
+                        "text/html,application/xhtml+xml");
+                int code = conn.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null || loc.trim().isEmpty())
+                        return "";
+                    url = new URL(new URL(url), loc.trim())
+                            .toString();
+                    continue;
+                }
+                if (code != 200) return "";
+                String type = conn.getContentType();
+                if (type != null) {
+                    String lt = type.toLowerCase(Locale.US);
+                    if (!lt.contains("html")
+                            && !lt.contains("text/plain")
+                            && !lt.contains("xhtml"))
+                        return "";
+                }
+                StringBuilder sb = new StringBuilder();
+                try (InputStream in = conn.getInputStream();
+                     BufferedReader r = new BufferedReader(
+                             new InputStreamReader(in,
+                                     StandardCharsets.UTF_8))) {
+                    char[] buf = new char[8192];
+                    int n;
+                    while ((n = r.read(buf)) > 0) {
+                        sb.append(buf, 0, n);
+                        if (sb.length() > 512 * 1024) break;
+                        if (System.currentTimeMillis()
+                                >= deadlineMs) break;
+                    }
+                }
+                return extractArticleText(sb.toString());
+            } catch (Exception e) {
+                return "";
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+        return "";
+    }
+
     // ---------- Gemini 1-line news summary (owner key) ----------
     /** Free-tier Flash-Lite model (AI Studio). One batched
      *  request per daily news fetch, not one per headline.
@@ -2908,18 +3113,33 @@ final class Broadcast {
     /** Prompt: numbered headlines in, numbered short
      *  summaries out, same language, no extra text. Pure. */
     static String geminiPrompt(List<String> headlines) {
+        return geminiPrompt(headlines, headlines);
+    }
+    /** Numbered items with optional article/snippet context
+     *  in, numbered short summaries out. Pure. */
+    static String geminiPrompt(List<String> headlines,
+                               List<String> contexts) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Summarize each news headline below in ONE ")
-          .append("short line, maximum ")
+        sb.append("Summarize each numbered news item below ")
+          .append("in ONE short line, maximum ")
           .append(SUMMARY_MAX_WORDS)
           .append(" words, same language as the headline. ")
-          .append("Keep names and numbers. Reply with ONLY ")
-          .append("numbered lines like \"1. summary\", one per ")
-          .append("headline, no extra text.\n");
-        for (int i = 0; i < headlines.size(); i++)
-            sb.append(i + 1).append(". ")
-              .append(headlines.get(i).replace("\n", " "))
-              .append("\n");
+          .append("Use the context when given. Keep names ")
+          .append("and numbers. Reply with ONLY numbered ")
+          .append("lines like \"1. summary\", one per item, ")
+          .append("no extra text.\n");
+        for (int i = 0; i < headlines.size(); i++) {
+            String head = headlines.get(i).replace("\n", " ");
+            sb.append(i + 1).append(". Headline: ")
+              .append(head).append("\n");
+            String ctx = contexts != null && i < contexts.size()
+                    ? contexts.get(i) : "";
+            if (ctx != null && !ctx.trim().isEmpty()
+                    && !ctx.trim().equals(head.trim()))
+                sb.append("Context: ")
+                  .append(ctx.replace("\n", " ").trim())
+                  .append("\n");
+        }
         return sb.toString();
     }
     /** Clean one summary line: strip numbering/bullets/quotes,
@@ -3003,9 +3223,13 @@ final class Broadcast {
      *  travels in the x-goog-api-key header, never in the
      *  URL/body/log. */
     static String geminiRequestJson(List<String> headlines) {
+        return geminiRequestJson(headlines, headlines);
+    }
+    static String geminiRequestJson(List<String> headlines,
+                                    List<String> contexts) {
         java.util.Map<String, Object> part =
                 new java.util.LinkedHashMap<>();
-        part.put("text", geminiPrompt(headlines));
+        part.put("text", geminiPrompt(headlines, contexts));
         java.util.Map<String, Object> content =
                 new java.util.LinkedHashMap<>();
         content.put("parts",
@@ -3032,9 +3256,13 @@ final class Broadcast {
      *  (no key, network, quota, bad reply) returns the
      *  headlines unchanged -- summary never blocks news.
      *  Background thread only (called from fetchNews). */
-    static List<Item> summarizeNews(Store s, List<Item> items) {
+    static List<Item> summarizeNews(Context ctx, Store s,
+                                    List<Item> items) {
         String key = geminiKey(s);
-        if (key.isEmpty() || items.isEmpty()) return items;
+        if (key.isEmpty() || items.isEmpty()
+                || !masterOn(s) || !contentOn(s, "news")
+                || ctx == null || isOffline(ctx))
+            return items;
         try {
             List<String> headlines = new ArrayList<>();
             List<String> suffixes = new ArrayList<>();
@@ -3042,18 +3270,35 @@ final class Broadcast {
                 String t = stripLeadingEmoji(it.text);
                 String suffix = "";
                 java.util.regex.Matcher m = Pattern.compile(
-                        "^(.*)( \\u00B7 [0-9]+d ago)$").matcher(t);
+                        "^(.*)( \u00B7 [0-9]+d ago)$").matcher(t);
                 if (m.matches()) {
                     t = m.group(1); suffix = m.group(2);
                 }
                 headlines.add(t);
                 suffixes.add(suffix);
             }
+            // Method 2: article body when reachable, else RSS
+            // description, else headline. Bounded total budget;
+            // remaining items fall back, news never blocks.
+            List<String> contexts = new ArrayList<>();
+            List<String> sources = new ArrayList<>();
+            long deadline = System.currentTimeMillis()
+                    + ARTICLE_BUDGET_MS;
+            for (int i = 0; i < items.size(); i++) {
+                Item it = items.get(i);
+                String article = "";
+                if (System.currentTimeMillis() < deadline)
+                    article = fetchArticleText(it.link, deadline);
+                sources.add(summarySourceKind(article,
+                        it.description, headlines.get(i)));
+                contexts.add(summaryContext(article,
+                        it.description, headlines.get(i)));
+            }
             String reply = httpPostJson(
                     "https://generativelanguage.googleapis.com"
                     + "/v1beta/models/" + GEMINI_MODEL
                     + ":generateContent",
-                    geminiRequestJson(headlines), key);
+                    geminiRequestJson(headlines, contexts), key);
             List<String> summaries = parseGeminiSummaries(
                     geminiReplyText(reply), items.size());
             List<Item> out = new ArrayList<>();
@@ -3063,9 +3308,18 @@ final class Broadcast {
                 String sum = summaries.get(i);
                 if (sum.isEmpty()) { out.add(it); continue; }
                 applied++;
+                if (DebugLog.enabled())
+                    DebugLog.log("BROADCAST", "news summary ["
+                            + (i + 1) + "/" + items.size() + "]"
+                            + " src=" + sources.get(i)
+                            + " orig=\""
+                            + clipForLog(headlines.get(i), 140) + "\""
+                            + " gemini=\"" + clipForLog(sum, 140)
+                            + "\"");
                 out.add(new Item(it.kind,
                         sum + suffixes.get(i),
-                        it.link, it.pubMs, it.source));
+                        it.link, it.pubMs, it.source,
+                        it.description));
             }
             DebugLog.log("BROADCAST", "news summary gemini"
                     + " applied=" + applied + "/"
