@@ -1080,7 +1080,12 @@ final class Broadcast {
             if ((weatherOffline(s) || isOffline(ctx)) && hasLocation(s)) {
                 out.add(new Item("offline", OFFLINE_TEXT, ""));
             } else if (!combined.isEmpty()) {
-                out.add(new Item("conditions", combined, ""));
+                // Owner 2027-01-01: one condition per banner
+                // slot/rotation, never combined into one line
+                // ("No rain · Feels 33" -> two items, each
+                // with its own display duration).
+                for (String part : conditionItems(cached, s))
+                    out.add(new Item("conditions", part, ""));
             } else if (!hasLocation(s)) {
                 out.add(new Item("conditions",
                         "Location needed for current conditions", ""));
@@ -1486,6 +1491,46 @@ final class Broadcast {
             b.append(stripLeadingEmoji(parts.get(k)));
         }
         return b.toString();
+    }
+    /** Separate condition items in display order, honouring
+     *  toggles: rain, temp, feels, humidity, aqi, wind, uv --
+     *  each its own banner slot. Pure. */
+    static java.util.List<String> conditionItems(
+            String cached, Store s) {
+        java.util.Set<String> on = new java.util.HashSet<>();
+        for (String k : new String[]{"rain", "temp", "feels",
+                "humidity", "aqi", "wind", "uv"})
+            if (conditionOn(s, k)) on.add(k);
+        return conditionItems(cached, on);
+    }
+    static java.util.List<String> conditionItems(
+            String cached, java.util.Set<String> on) {
+        java.util.List<String> out = new ArrayList<>();
+        if (cached == null || cached.trim().isEmpty()) return out;
+        java.util.LinkedHashMap<String, String> parts =
+                new java.util.LinkedHashMap<>();
+        for (String line : cached.split("\n")) {
+            line = line.trim();
+            if (line.isEmpty()) continue;
+            int eq = line.indexOf('=');
+            String head = eq > 0 ? line.substring(0, eq) : "";
+            if (isConditionKind(head)) {
+                parts.put(head, line.substring(eq + 1).trim());
+            } else {
+                for (String seg : line.split(" \u00B7 ")) {
+                    seg = stripLeadingEmoji(seg.trim());
+                    String kind = classifyConditionSegment(seg);
+                    if (!kind.isEmpty()) parts.put(kind, seg);
+                }
+            }
+        }
+        for (String k : new String[]{"rain", "temp", "feels",
+                "humidity", "aqi", "wind", "uv"}) {
+            if (!on.contains(k) || !parts.containsKey(k)) continue;
+            String t = stripLeadingEmoji(parts.get(k));
+            if (!t.isEmpty()) out.add(t);
+        }
+        return out;
     }
     static boolean isConditionKind(String k) {
         return "rain".equals(k) || "temp".equals(k) || "feels".equals(k)
