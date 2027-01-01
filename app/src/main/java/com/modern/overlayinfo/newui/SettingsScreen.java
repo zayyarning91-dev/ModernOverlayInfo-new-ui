@@ -183,6 +183,9 @@ final class SettingsScreen implements GameApps.Host {
         overlayStatus = rowSub(overlayRow);
         access.addView(overlayRow);
         access.addView(divider());
+        // Root/Shizuku/Precise/Overlay stay visible above; Usage
+        // Access..Location + Calendar collapse to ONE line.
+        LinearLayout morePerms = Theme.col(ctx);
         usageRow = accessRow("sliders", R.string.settings_usage_access,
                 host.hasUsageAccess() ? str(R.string.settings_granted)
                         : str(R.string.settings_tap_to_grant),
@@ -190,16 +193,16 @@ final class SettingsScreen implements GameApps.Host {
                         new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
                         str(R.string.settings_usage_access_fail)));
         usageStatus = rowSub(usageRow);
-        access.addView(usageRow);
-        access.addView(divider());
+        morePerms.addView(usageRow);
+        morePerms.addView(divider());
         notificationsRow = accessRow("bell",
                 R.string.settings_notifications,
                 host.notificationsGranted() ? str(R.string.settings_granted)
                         : str(R.string.settings_tap_to_grant),
                 v -> host.requestNotifications());
         notificationsStatus = rowSub(notificationsRow);
-        access.addView(notificationsRow);
-        access.addView(divider());
+        morePerms.addView(notificationsRow);
+        morePerms.addView(divider());
         batteryRow = accessRow("battery",
                 R.string.settings_battery_unrestricted,
                 host.isBatteryUnrestricted() ? str(R.string.settings_granted)
@@ -216,8 +219,8 @@ final class SettingsScreen implements GameApps.Host {
                     }
                 });
         batteryStatus = rowSub(batteryRow);
-        access.addView(batteryRow);
-        access.addView(divider());
+        morePerms.addView(batteryRow);
+        morePerms.addView(divider());
         notifAccessRow = accessRow("music",
                 R.string.settings_notification_access,
                 notifAccessStatusText(),
@@ -225,19 +228,21 @@ final class SettingsScreen implements GameApps.Host {
                         Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
                         str(R.string.settings_notification_access_fail)));
         notifAccessStatus = rowSub(notifAccessRow);
-        access.addView(notifAccessRow);
-        access.addView(divider());
+        morePerms.addView(notifAccessRow);
+        morePerms.addView(divider());
         locCalRow = accessRow("target",
                 R.string.settings_location_calendar,
                 locCalStatusText(),
                 v -> host.requestBroadcastPermissions());
         locCalStatus = rowSub(locCalRow);
-        access.addView(locCalRow);
+        morePerms.addView(locCalRow);
+        addExpandableGroup(access, "check",
+                R.string.settings_more_permissions, morePerms, false);
     }
 
     private void buildBehaviour(LinearLayout page) {
-        page.addView(sectionHead(R.string.settings_section_behaviour));
-        LinearLayout behaviour = card(page);
+        // Behaviour collapsed to ONE line; tap to expand.
+        LinearLayout behaviour = detailCard();
         behaviour.addView(switchRow("power", R.string.settings_start_on_boot,
                 R.string.settings_start_on_boot_sub, "start_boot", true, null));
         behaviour.addView(divider());
@@ -273,13 +278,15 @@ final class SettingsScreen implements GameApps.Host {
                 () -> OverlayService.refreshNow()));
         behaviour.addView(divider());
         behaviour.addView(gameAppsRow());
+        addExpandableGroup(page, "sliders",
+                R.string.settings_section_behaviour, behaviour, true);
         // No Overlay master ON/OFF row in Settings (owner rule):
         // Home switch, Modes toggle and QS tile remain.
     }
 
     private void buildQsTiles(LinearLayout page) {
-        page.addView(sectionHead(R.string.settings_section_qs_tiles));
-        LinearLayout tiles = card(page);
+        // Quick Settings tiles collapsed to ONE line; tap to expand.
+        LinearLayout tiles = detailCard();
         String sub = str(Build.VERSION.SDK_INT >= 33
                 ? R.string.settings_tile_ask_android
                 : R.string.settings_tile_manual);
@@ -292,6 +299,8 @@ final class SettingsScreen implements GameApps.Host {
         tiles.addView(accessRow("bell",
                 R.string.settings_add_broadcast_tile,
                 sub, v -> host.requestAddBroadcastTile()));
+        addExpandableGroup(page, "grid",
+                R.string.settings_section_qs_tiles, tiles, true);
     }
 
     private void buildLyrics(LinearLayout page) {
@@ -318,8 +327,9 @@ final class SettingsScreen implements GameApps.Host {
     }
 
     private void buildBatteryData(LinearLayout page) {
-        page.addView(sectionHead(R.string.settings_section_battery_data));
-        LinearLayout data = card(page);
+        // Battery & data collapsed to ONE line; Debug mode stays
+        // OUTSIDE the group, as its own separate row below.
+        LinearLayout data = detailCard();
         data.addView(designCapacityRow());
         data.addView(divider());
         data.addView(accessRow("up", R.string.settings_export,
@@ -331,8 +341,10 @@ final class SettingsScreen implements GameApps.Host {
                 v -> host.importSettings()));
         data.addView(divider());
         data.addView(appMemoryRow());
-        data.addView(divider());
-        data.addView(accessRow("tag", R.string.settings_debug_mode,
+        addExpandableGroup(page, "battery",
+                R.string.settings_section_battery_data, data, true);
+        LinearLayout debugCard = card(page);
+        debugCard.addView(accessRow("tag", R.string.settings_debug_mode,
                 str(R.string.settings_debug_mode_sub),
                 v -> host.showSubPage("debug")));
     }
@@ -528,6 +540,68 @@ final class SettingsScreen implements GameApps.Host {
         clp.setMargins(0, 0, 0, Theme.dp(ctx, 9));
         parent.addView(c, clp);
         return c;
+    }
+
+    /** Card not yet attached (expandable-group detail). */
+    private LinearLayout detailCard() {
+        LinearLayout c = Theme.col(ctx);
+        c.setBackground(Theme.panel(ctx, Theme.PANEL, 20, 0));
+        c.setPadding(Theme.dp(ctx, 12), Theme.dp(ctx, 8),
+                Theme.dp(ctx, 12), Theme.dp(ctx, 8));
+        return c;
+    }
+
+    /** ONE-line expandable group header (approved collapsed
+     *  Settings image: icon badge + title + chevron, plum panel).
+     *  Tap expands/collapses detail in place; no rebuild, scroll
+     *  and live row refs inside detail keep working. Standalone
+     *  groups get their own panel header + detail card; inline
+     *  groups (inside the Access card) are a plain row. */
+    private void addExpandableGroup(LinearLayout parent, String iconKind,
+                                    int labelRes, LinearLayout detail,
+                                    boolean standalone) {
+        String label = str(labelRes);
+        detail.setVisibility(View.GONE);
+        LinearLayout head = Theme.row(ctx);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setMinimumHeight(Theme.dp(ctx, UiFactory.MIN_TOUCH_DP));
+        if (standalone) {
+            head.setBackground(Theme.panel(ctx, Theme.PANEL, 20,
+                    Theme.BORDER_SOFT));
+            head.setPadding(Theme.dp(ctx, 13), Theme.dp(ctx, 11),
+                    Theme.dp(ctx, 13), Theme.dp(ctx, 11));
+        } else {
+            head.setPadding(0, Theme.dp(ctx, 6), 0, Theme.dp(ctx, 6));
+        }
+        head.addView(iconBadge(iconKind));
+        TextView title = Theme.text(ctx, label, 15, Theme.TEXT, true);
+        Theme.margins(title, ctx, 12, 0, 8, 0);
+        head.addView(title, Theme.lpW(ctx, 1));
+        final TextView chev = Theme.text(ctx, "\u203a", 20,
+                Theme.FAINT, false);
+        chev.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        head.addView(chev);
+        head.setOnClickListener(v -> {
+            boolean show = detail.getVisibility() != View.VISIBLE;
+            detail.setVisibility(show ? View.VISIBLE : View.GONE);
+            chev.setText(show ? "\u2304" : "\u203a");
+            head.setContentDescription(label + (show
+                    ? ", expanded" : ", collapsed"));
+        });
+        UiFactory.clickable(head, label + ", collapsed");
+        head.setForeground(UiFactory.rippleFg(ctx, standalone ? 20 : 14));
+        if (standalone) {
+            LinearLayout.LayoutParams headLp = Theme.full();
+            headLp.setMargins(0, Theme.dp(ctx, 14), 0, Theme.dp(ctx, 9));
+            parent.addView(head, headLp);
+            LinearLayout.LayoutParams detailLp = Theme.full();
+            detailLp.setMargins(0, 0, 0, Theme.dp(ctx, 9));
+            parent.addView(detail, detailLp);
+        } else {
+            parent.addView(head);
+            parent.addView(detail);
+        }
     }
 
     private View divider() {

@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 18. */
-    static final String CURRENT_VERSION = "1.1.16-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 19. */
+    static final String CURRENT_VERSION = "1.1.17-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Settings groups collapse to one line each (tap to expand): More permissions (Usage Access to Location + Calendar), Behaviour, Quick Settings tiles and Battery & data; Root, Shizuku, Precise reading test, Overlay permission and Debug mode stay visible outside the groups",
+            "v1.1.17-beta, versionCode 19; APK name ends with -new-ui"),
+        new Entry("v1.1.16-beta",
             "Broadcast conditions now show one per banner slot (Rain, Feels like, etc. rotate separately, each with its own duration) instead of combined into one line",
             "Same global + regional holiday shows only the global one, so it takes one display slot instead of two",
             "v1.1.16-beta, versionCode 18; APK name ends with -new-ui"),

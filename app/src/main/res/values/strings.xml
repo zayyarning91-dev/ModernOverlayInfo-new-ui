@@ -40,6 +40,7 @@
     <string name="settings_overlay_permission">Overlay permission</string>
     <string name="settings_overlay_granted_sub">Granted · Android may hide it over Settings</string>
     <string name="settings_overlay_permission_fail">Could not open overlay permission</string>
+    <string name="settings_more_permissions">More permissions</string>
     <string name="settings_usage_access">Usage Access</string>
     <string name="settings_usage_access_fail">Could not open usage access</string>
     <string name="settings_notifications">Notifications</string>
