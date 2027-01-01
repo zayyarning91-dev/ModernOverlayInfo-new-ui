@@ -649,13 +649,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.25-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.26-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog twenty-seven entries so far",Changelog.entries().size()==27);
+        ok("changelog twenty-eight entries so far",Changelog.entries().size()==28);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.25-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.26-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -880,7 +880,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.25-beta"));
+            &&Changelog.latestVersion().equals("v1.1.26-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2799,7 +2799,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 27",build6.contains("VERSION_CODE=27"));
+            ok("version code 28",build6.contains("VERSION_CODE=28"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2889,11 +2889,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.25-beta")
-                    &&build192.contains("VERSION_CODE=27")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.26-beta")
+                    &&build192.contains("VERSION_CODE=28")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.25-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.26-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -3894,7 +3894,9 @@ public class DebugTests {
                         Broadcast.cleanSummary("1. one two three "
                         +"four five six seven eight nine ten "
                         +"eleven twelve thirteen fourteen fifteen "
-                        +"sixteen seventeen").split(" ").length,15);
+                        +"sixteen seventeen eighteen nineteen "
+                        +"twenty twentyone twentytwo")
+                        .split(" ").length,20);
                     String reply=Broadcast.geminiReplyText(
                         "{\"candidates\":[{\"content\":{\"parts\":"
                         +"[{\"text\":\"1. Short summary\"}]}}]}");
@@ -3904,7 +3906,7 @@ public class DebugTests {
                     ok("gemini prompt numbered short",
                         Broadcast.geminiPrompt(
                             java.util.Arrays.asList("A","B"))
-                            .contains("maximum 15 words")
+                            .contains("maximum 20 words")
                             &&Broadcast.geminiRequestJson(
                                 java.util.Arrays.asList("A"))
                                 .contains("contents"));
@@ -5649,6 +5651,23 @@ public class DebugTests {
                     java.util.Arrays.asList("Head"),
                     java.util.Arrays.asList("Head"))
                     .indexOf("Context:")<0);
+            // v1.1.26: prompt extracts new facts from
+            // article/snippet context, never echoes headline;
+            // headline condensing only with no context.
+            {
+                String p26=Broadcast.geminiPrompt(
+                    java.util.Arrays.asList("Head"),
+                    java.util.Arrays.asList("Article body"));
+                ok("gemini prompt extracts key facts",
+                    p26.contains("maximum 20 words")
+                    &&p26.contains("key fact, finding, ")
+                    &&p26.contains("number, reason, or outcome")
+                    &&p26.contains("Do NOT simply rephrase ")
+                    &&p26.contains("or repeat the headline")
+                    &&p26.contains("Only when no ")
+                    &&p26.contains("condense the headline instead")
+                    &&Broadcast.SUMMARY_MAX_WORDS==20);
+            }
             // ShareProvider traversal rejection (pure resolve).
             java.io.File cache=new java.io.File(
                 System.getProperty("java.io.tmpdir"),

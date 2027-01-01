@@ -3109,7 +3109,7 @@ final class Broadcast {
      *  2027-01-01: http=404); Google's named replacement is
      *  gemini-3.5-flash-lite. */
     static final String GEMINI_MODEL = "gemini-3.5-flash-lite";
-    static final int SUMMARY_MAX_WORDS = 15;
+    static final int SUMMARY_MAX_WORDS = 20;
     /** Prompt: numbered headlines in, numbered short
      *  summaries out, same language, no extra text. Pure. */
     static String geminiPrompt(List<String> headlines) {
@@ -3121,13 +3121,19 @@ final class Broadcast {
                                List<String> contexts) {
         StringBuilder sb = new StringBuilder();
         sb.append("Summarize each numbered news item below ")
-          .append("in ONE short line, maximum ")
+          .append("in ONE informative line, maximum ")
           .append(SUMMARY_MAX_WORDS)
           .append(" words, same language as the headline. ")
-          .append("Use the context when given. Keep names ")
-          .append("and numbers. Reply with ONLY numbered ")
-          .append("lines like \"1. summary\", one per item, ")
-          .append("no extra text.\n");
+          .append("When article or snippet context is ")
+          .append("given, extract the key fact, finding, ")
+          .append("number, reason, or outcome from that ")
+          .append("context text. Do NOT simply rephrase ")
+          .append("or repeat the headline. Only when no ")
+          .append("article or snippet context is present, ")
+          .append("condense the headline instead. Keep key ")
+          .append("names and numbers. Reply with ONLY ")
+          .append("numbered lines like \"1. summary\", one ")
+          .append("per item, no extra text.\n");
         for (int i = 0; i < headlines.size(); i++) {
             String head = headlines.get(i).replace("\n", " ");
             sb.append(i + 1).append(". Headline: ")

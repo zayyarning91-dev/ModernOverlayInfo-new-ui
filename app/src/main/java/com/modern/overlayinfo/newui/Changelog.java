@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 27. */
-    static final String CURRENT_VERSION = "1.1.25-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 28. */
+    static final String CURRENT_VERSION = "1.1.26-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Gemini news summaries now pull a concrete new fact from the article or snippet (key finding, number, reason or outcome) instead of just rephrasing the headline, and the cap is raised from 15 to 20 words; with no article context it still condenses the headline, and any failure keeps the headline as before",
+            "v1.1.26-beta, versionCode 28; APK name ends with -new-ui"),
+        new Entry("v1.1.25-beta",
             "News summaries now read the article itself when possible (Method 2): the app fetches each story page with short timeouts and gives Gemini the article text, falling back to the RSS description, then the headline -- still one short 1-line summary, and any failure keeps the headline as before",
             "Debug log now shows each Gemini summary before/after (original headline, summary, and whether it came from article, RSS or headline) so summary quality can be checked from the exported log; the API key is never logged",
             "Debug Share now shares the log directly as a .md file to another app instead of plain text; Export log (.md) and Copy are unchanged",
