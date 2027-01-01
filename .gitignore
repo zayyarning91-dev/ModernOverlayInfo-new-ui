@@ -6,3 +6,9 @@ private-signing/
 build/
 *.apk
 *.idsig
+*.class
+# Local / editor / OS
+.DS_Store
+.idea/
+*.iml
+local.properties
