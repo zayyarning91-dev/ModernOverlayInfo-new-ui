@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 21. */
-    static final String CURRENT_VERSION = "1.1.19-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 22. */
+    static final String CURRENT_VERSION = "1.1.20-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Offline indicator fixed: the icon-only satellite dish (no text by design) was being dropped by the banner's empty-text guard, so it could never show when there is no connection -- it now survives and displays",
+            "v1.1.20-beta, versionCode 22; APK name ends with -new-ui"),
+        new Entry("v1.1.19-beta",
             "News headline now rolls exactly once from start to end, holds briefly at the end, then moves to the next item -- it no longer wraps back and rolls the same headline again (the roll cycle looped, and the entrance animation zeroed the roll distance so rotation waited far too long)",
             "v1.1.19-beta, versionCode 21; APK name ends with -new-ui"),
         new Entry("v1.1.18-beta",

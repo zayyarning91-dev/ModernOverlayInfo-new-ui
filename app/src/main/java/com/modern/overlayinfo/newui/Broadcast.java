@@ -1170,7 +1170,10 @@ final class Broadcast {
         for (Item it : out) {
             String t = withLeadingEmoji(it.kind,
                     stripLeadingEmoji(it.text));
-            if (!t.isEmpty())
+            // The offline dish is icon-only: its text is empty
+            // BY DESIGN (OFFLINE_TEXT), so it must survive this
+            // guard or the indicator can never show (v1.1.20).
+            if (!t.isEmpty() || "offline".equals(it.kind))
                 clean.add(t.equals(it.text) ? it
                         : new Item(it.kind, t, it.link, it.pubMs,
                                 it.source));

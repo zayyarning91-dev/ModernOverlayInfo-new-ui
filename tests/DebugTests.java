@@ -20,6 +20,51 @@ public class DebugTests {
         return "AC powered: true\nMax charging voltage: "+maxV
           +"\nMax charging current: "+maxA+"\nlevel: 87\nvoltage: 4478";
     }
+    /** Store backed by an in-memory SharedPreferences proxy, so
+     *  pure Broadcast.items() logic can run on the JVM. */
+    static Store fakeStore(final Map<String,Object> vals){
+        try{
+            final android.content.SharedPreferences.Editor[] edBox=
+                new android.content.SharedPreferences.Editor[1];
+            java.lang.reflect.InvocationHandler edH=(p,m,args)->{
+                if(m.getName().startsWith("put")){
+                    vals.put((String)args[0],args[1]); return edBox[0];}
+                if(m.getName().equals("remove")){
+                    vals.remove(args[0]); return edBox[0];}
+                if(m.getName().equals("clear")){
+                    vals.clear(); return edBox[0];}
+                if(m.getName().equals("commit")) return true;
+                return null;};
+            edBox[0]=(android.content.SharedPreferences.Editor)
+                java.lang.reflect.Proxy.newProxyInstance(
+                    DebugTests.class.getClassLoader(),
+                    new Class[]{android.content.SharedPreferences
+                        .Editor.class},edH);
+            android.content.SharedPreferences prefs=
+                (android.content.SharedPreferences)
+                java.lang.reflect.Proxy.newProxyInstance(
+                    DebugTests.class.getClassLoader(),
+                    new Class[]{android.content.SharedPreferences.class},
+                    (p,m,args)->{
+                        String n=m.getName();
+                        if(n.equals("getAll")) return new HashMap<>(vals);
+                        if(n.equals("edit")) return edBox[0];
+                        if(n.equals("contains"))
+                            return vals.containsKey(args[0]);
+                        if(n.startsWith("get")){
+                            Object v=vals.get(args[0]);
+                            return v!=null?v:args[1];}
+                        return null;});
+            java.lang.reflect.Field uf=sun.misc.Unsafe.class
+                .getDeclaredField("theUnsafe"); uf.setAccessible(true);
+            Store s=(Store)((sun.misc.Unsafe)uf.get(null))
+                .allocateInstance(Store.class);
+            java.lang.reflect.Field pf=Store.class
+                .getDeclaredField("prefs"); pf.setAccessible(true);
+            pf.set(s,prefs);
+            return s;
+        }catch(Exception e){ throw new RuntimeException(e); }
+    }
     public static void main(String[] a){
         eq("trim 11.0",Battery.trim(11.0,2),"11");
         eq("trim -0",Battery.trim(-0.001,1),"0");
@@ -604,13 +649,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.19-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.20-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog twenty-one entries so far",Changelog.entries().size()==21);
+        ok("changelog twenty-two entries so far",Changelog.entries().size()==22);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.19-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.20-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -835,7 +880,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.19-beta"));
+            &&Changelog.latestVersion().equals("v1.1.20-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2754,7 +2799,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 21",build6.contains("VERSION_CODE=21"));
+            ok("version code 22",build6.contains("VERSION_CODE=22"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2844,11 +2889,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.19-beta")
-                    &&build192.contains("VERSION_CODE=21")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.20-beta")
+                    &&build192.contains("VERSION_CODE=22")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.19-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.20-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -3766,6 +3811,27 @@ public class DebugTests {
                     &&Broadcast.conditionsFetchDue(true,
                         0, 0, 15, 1000000, false));
                 eq("bc offline icon only no text",Broadcast.OFFLINE_TEXT,"");
+                // Regression (v1.1.20): the icon-only offline item
+                // has empty text by design; the final empty-text
+                // guard in items() must not drop it, or the dish
+                // indicator can never show.
+                {
+                    Map<String,Object> ov=new HashMap<>();
+                    ov.put("bc_world",false);
+                    ov.put("bc_malaysia",false);
+                    ov.put("bc_countday",false);
+                    ov.put("bc_conditions",true);
+                    ov.put("bc_news",false);
+                    ov.put("bc_calendar",false);
+                    ov.put("bc_wx_offline",true);
+                    ov.put("bc_lat","3.14"); ov.put("bc_lon","101.69");
+                    List<Broadcast.Item> oi=
+                        Broadcast.items(null,fakeStore(ov));
+                    eq("bc offline item survives items()",
+                        (int)oi.stream()
+                            .filter(i->i.kind.equals("offline"))
+                            .count(),1);
+                }
                 ok("bc rain types",Broadcast.rainType(65.0,null,null).equals("Heavy rain")
                     &&Broadcast.rainType(95.0,null,null).equals("Thunderstorm")
                     &&Broadcast.rainType(51.0,null,null).equals("Light drizzle")
