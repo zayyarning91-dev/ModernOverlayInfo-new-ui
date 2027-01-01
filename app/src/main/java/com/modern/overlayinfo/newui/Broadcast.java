@@ -946,6 +946,20 @@ final class Broadcast {
     static boolean weatherOffline(Store s) {
         return s.getBool("bc_wx_offline", false);
     }
+    /** Pure: connection just returned -- refresh weather NOW
+     *  instead of waiting out the interval, but only when a
+     *  weather fetch actually failed offline (dish showing),
+     *  banner + conditions are on (disabled = zero work), and
+     *  repeats are throttled so capability-change storms or a
+     *  still-failing provider cannot spin fetches. The first
+     *  reconnect attempt (lastAttemptAt=0) is immediate. */
+    static boolean reconnectWeatherDue(boolean weatherOffline,
+            boolean masterOn, boolean conditionsOn,
+            long lastAttemptAt, long now) {
+        if (!weatherOffline || !masterOn || !conditionsOn)
+            return false;
+        return lastAttemptAt <= 0 || now - lastAttemptAt >= 60000L;
+    }
     /** Pure: should conditions fetch now? Empty/unusable cache
      *  always fetches (the v1.10.8 wedge: recent bc_conditions_at
      *  + empty cache = never due, never shown), throttled only
@@ -1302,7 +1316,14 @@ final class Broadcast {
                 } else if (conditionsFetchDue(usable,
                         s.getLong("bc_conditions_at", 0),
                         s.getLong("bc_wx_fail_at", 0),
-                        refreshMin(s, "conditions"), now, force)) {
+                        refreshMin(s, "conditions"), now, force)
+                        // Reconnected after an offline weather
+                        // failure: do not wait out the interval
+                        // (60s fail throttle still applies; the
+                        // network callback normally beats this).
+                        || (weatherOffline(s) && !isOffline(ctx)
+                        && now - s.getLong("bc_wx_fail_at", 0)
+                                >= 60000L)) {
                     refreshConditionsNow(ctx, s, now);
                 } else {
                     logConditionsSkip("not-due cacheUsable=" + usable
@@ -2608,9 +2629,12 @@ final class Broadcast {
 
 
     // ---------- Gemini 1-line news summary (owner key) ----------
-    /** Free-tier Flash model (AI Studio). One batched request
-     *  per daily news fetch, not one per headline. */
-    static final String GEMINI_MODEL = "gemini-2.5-flash";
+    /** Free-tier Flash-Lite model (AI Studio). One batched
+     *  request per daily news fetch, not one per headline.
+     *  gemini-2.5-flash was retired for new users (owner log
+     *  2027-01-01: http=404); Google's named replacement is
+     *  gemini-3.5-flash-lite. */
+    static final String GEMINI_MODEL = "gemini-3.5-flash-lite";
     static final int SUMMARY_MAX_WORDS = 15;
     /** Prompt: numbered headlines in, numbered short
      *  summaries out, same language, no extra text. Pure. */
@@ -2719,11 +2743,13 @@ final class Broadcast {
                 java.util.Collections.singletonList(part));
         java.util.Map<String, Object> gen =
                 new java.util.LinkedHashMap<>();
-        gen.put("temperature", 0.2);
         gen.put("maxOutputTokens", 4096L);
         java.util.Map<String, Object> think =
                 new java.util.LinkedHashMap<>();
-        think.put("thinkingBudget", 0L); // no thinking needed
+        // Gemini 3.x: thinkingLevel replaces thinkingBudget
+        // (budget 0 is a 400 on Flash-Lite); MINIMAL is the
+        // lowest level this model supports.
+        think.put("thinkingLevel", "MINIMAL");
         gen.put("thinkingConfig", think);
         java.util.Map<String, Object> root =
                 new java.util.LinkedHashMap<>();
@@ -2781,8 +2807,33 @@ final class Broadcast {
             return items;
         }
     }
+    /** Error body -> one short log line: status + message,
+     *  key stripped if it ever appears, capped. Pure. */
+    static String geminiErrorSummary(String json, String apiKey) {
+        String out = "";
+        try {
+            java.util.Map<String, Object> root =
+                    JsonTree.parseObject(json);
+            Object err = root.get("error");
+            if (err instanceof java.util.Map) {
+                java.util.Map<?, ?> e = (java.util.Map<?, ?>) err;
+                Object status = e.get("status");
+                Object msg = e.get("message");
+                out = (status instanceof String ? status + " " : "")
+                        + (msg instanceof String ? msg : "");
+            }
+        } catch (Throwable ignored) {}
+        if (out.trim().isEmpty())
+            out = json == null ? "" : json;
+        out = out.replaceAll("\\s+", " ").trim();
+        if (apiKey != null && !apiKey.isEmpty())
+            out = out.replace(apiKey, "[redacted]");
+        return out.length() > 300 ? out.substring(0, 300) : out;
+    }
     /** POST JSON with the Gemini key header. Returns body on
-     *  HTTP 200, "" otherwise. Key is never logged. */
+     *  HTTP 200, "" otherwise. Key is never logged; a non-200
+     *  logs the redacted error status/message so a retired
+     *  model / bad key is diagnosable from the debug log. */
     static String httpPostJson(String url, String body,
                                String apiKey) {
         HttpURLConnection conn = null;
@@ -2805,8 +2856,19 @@ final class Broadcast {
             }
             int code = conn.getResponseCode();
             if (code != 200) {
+                String errBody = "";
+                try (InputStream ein = conn.getErrorStream()) {
+                    if (ein != null) {
+                        byte[] buf = new byte[4096];
+                        int n = ein.read(buf);
+                        if (n > 0) errBody = new String(buf, 0, n,
+                                StandardCharsets.UTF_8);
+                    }
+                } catch (Exception ignored) {}
                 DebugLog.log("BROADCAST",
-                        "news summary gemini http=" + code);
+                        "news summary gemini http=" + code
+                        + " model=" + GEMINI_MODEL + " "
+                        + geminiErrorSummary(errBody, apiKey));
                 return "";
             }
             StringBuilder sb = new StringBuilder();

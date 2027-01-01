@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 23. */
-    static final String CURRENT_VERSION = "1.1.21-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 24. */
+    static final String CURRENT_VERSION = "1.1.22-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,10 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Gemini summary fixed: the old gemini-2.5-flash model was retired for new users (HTTP 404 in the debug log), so summaries now use Google's replacement gemini-3.5-flash-lite; a failed summary now logs the redacted error reason",
+            "Weather refreshes the moment the connection returns after an offline failure -- no waiting for the refresh interval, and the offline icon clears as soon as the fresh weather loads",
+            "v1.1.22-beta, versionCode 24; APK name ends with -new-ui"),
+        new Entry("v1.1.21-beta",
             "Broadcast Feed page is tidy now: every group (Content, Local holidays, Count days, Current conditions, News keywords, Calendar, Playback & location, Refresh interval, Show in modes) is one line -- tap to expand it in place",
             "Banner offline mechanic: holidays, count days and calendar keep showing normally with no internet. News is fetched once a day and shown for that day; when the daily news fetch or the weather cannot load, the offline icon shows instead of stale data",
             "News can show a short AI 1-line summary (about 15 words) instead of the raw headline: add your free Gemini API key in Broadcast Feed > News keywords > Gemini API key. No key or summary failure = headline as before. The key is masked on screen and included in settings export",

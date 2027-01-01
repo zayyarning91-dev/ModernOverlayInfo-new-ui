@@ -9,6 +9,9 @@ import android.content.pm.ServiceInfo;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.media.*;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
@@ -58,6 +61,11 @@ public class OverlayService extends Service {
     private String lastNotifText = null;
     private String lastStyleSig = null;
     private BroadcastReceiver powerReceiver, screenReceiver;
+    // Reconnect weather refresh (owner 2027-01-01): when the
+    // connection returns after an offline weather failure,
+    // refresh at once instead of waiting out the interval.
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private long lastReconnectWeatherAt = 0;
     // Single tick scheduler state (main thread only, except destroyed
     // which refreshNow() reads from any thread). Exactly one tickLoop
     // is ever queued: scheduleTick() is the only way to post it.
@@ -614,6 +622,7 @@ public class OverlayService extends Service {
         previousModeId = store.getStr("previous_mode", "normal");
         createChannels();
         registerReceivers();
+        registerNetworkCallback();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -694,6 +703,14 @@ public class OverlayService extends Service {
         stopAlertRingtone();
         cancelLyricNotification();
         hideOverlay(); hidePrompt();
+        if (networkCallback != null) {
+            try {
+                ConnectivityManager cm = (ConnectivityManager)
+                        getSystemService(CONNECTIVITY_SERVICE);
+                if (cm != null) cm.unregisterNetworkCallback(networkCallback);
+            } catch (Exception ignored) {}
+            networkCallback = null;
+        }
         try { unregisterReceiver(powerReceiver); } catch (Exception ignored) {}
         try { unregisterReceiver(screenReceiver); } catch (Exception ignored) {}
         if (instance == this) instance = null;
@@ -716,6 +733,54 @@ public class OverlayService extends Service {
         lyrics.setSound(null, null); lyrics.enableVibration(false);
         lyrics.setShowBadge(false);
         nm.createNotificationChannel(lyrics);
+    }
+
+    /** Watch for validated internet returning. Callback only
+     *  does work when a weather fetch failed offline (dish
+     *  showing) and banner+conditions are on -- otherwise it
+     *  returns immediately (disabled = zero fetch work). */
+    private void registerNetworkCallback() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                    getSystemService(CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            networkCallback =
+                    new ConnectivityManager.NetworkCallback() {
+                @Override public void onCapabilitiesChanged(
+                        Network network,
+                        NetworkCapabilities caps) {
+                    if (caps == null
+                            || !caps.hasCapability(NetworkCapabilities
+                                    .NET_CAPABILITY_INTERNET)
+                            || !caps.hasCapability(NetworkCapabilities
+                                    .NET_CAPABILITY_VALIDATED))
+                        return;
+                    onConnectionReturned();
+                }
+            };
+            cm.registerDefaultNetworkCallback(networkCallback);
+        } catch (Throwable t) {
+            DebugLog.error("network callback register", t);
+            networkCallback = null;
+        }
+    }
+    private void onConnectionReturned() {
+        if (destroyed || store == null) return;
+        // VPN-underlay honesty, same check the fetch uses.
+        if (Broadcast.isOffline(this)) return;
+        long now = System.currentTimeMillis();
+        if (!Broadcast.reconnectWeatherDue(
+                Broadcast.weatherOffline(store),
+                Broadcast.masterOn(store),
+                Broadcast.contentOn(store, "conditions"),
+                lastReconnectWeatherAt, now)) return;
+        lastReconnectWeatherAt = now;
+        DebugLog.log("BROADCAST",
+                "connection returned: weather refresh now "
+                + "(offline failure pending, interval skipped)");
+        // Bypasses every timer; success clears bc_wx_offline
+        // (dish gone) and broadcastChanged re-renders at once.
+        Broadcast.refreshWeatherAsync(this, store, null);
     }
 
     private void registerReceivers() {
