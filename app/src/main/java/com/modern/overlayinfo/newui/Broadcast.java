@@ -1308,6 +1308,13 @@ final class Broadcast {
         // check (v1.10.2 log was mostly skip spam).
         try {
             if (contentOn(s, "conditions")) {
+                if (CONDITIONS_GATE.isActive()
+                        || recentAttempt(lastConditionsAttemptAt, now)) {
+                    // Explicit fetch queued/running or just ran:
+                    // a queued refreshDue must not repeat it
+                    // back-to-back on the single network thread.
+                    logConditionsSkip("coalesced explicit fetch");
+                } else {
                 boolean usable = !rebuildConditions(
                         s.getStr(CONDITIONS_CACHE, ""), s).isEmpty();
                 if (!hasLocation(s)) {
@@ -1332,11 +1339,14 @@ final class Broadcast {
                             + " refreshMin="
                             + refreshMin(s, "conditions"));
                 }
+                }
             }
             // v1.10.12: connectivity first -- offline means NO
             // fetch attempt at all (no timeout radio burn).
             boolean offline = isOffline(ctx);
             if (contentOn(s, "news") && !keywords(s).isEmpty()
+                    && !NEWS_GATE.isActive()
+                    && !recentAttempt(lastNewsAttemptAt, now)
                     && due(s, "bc_news_at", refreshMin(s, "news"),
                             now, force)) {
                 if (offline) {
@@ -2287,12 +2297,96 @@ final class Broadcast {
      *  cache). Returns 1 ok, -1 network/offline, -2 no
      *  location/off. Sets the offline flag the banner reads;
      *  old cache is kept on failure. Background thread only. */
-    // In-flight guard: concurrent refreshDue + manual/app-open
-    // callers fired duplicate identical fetches ~370ms apart.
+    // In-flight guards: concurrent refreshDue + manual/app-open
+    // callers fired duplicate identical fetches. Exec.NETWORK is
+    // single-threaded, so queued tasks run sequentially and an
+    // in-flight flag alone is already cleared when the second
+    // queued task starts (v1.1.23 log: duplicate news+Gemini and
+    // conditions+RainViewer fetches seconds apart). FetchGate
+    // therefore covers queued + running: identical inputs
+    // coalesce into the one fetch, changed inputs schedule
+    // exactly one rerun after it, and refreshDue skips while a
+    // gate is active or an attempt just ran (<60s).
+    static final class FetchGate {
+        private boolean active;
+        private String activeSig;
+        private boolean rerun;
+        private String rerunSig;
+        /** True = caller must start the fetch loop; false =
+         *  coalesced into the queued/running fetch (a rerun is
+         *  scheduled iff the inputs changed). */
+        synchronized boolean submit(String sig) {
+            if (!active) {
+                active = true; activeSig = sig; rerun = false;
+                return true;
+            }
+            if (!rerun && sig.equals(activeSig)) return false;
+            if (rerun && sig.equals(rerunSig)) return false;
+            rerun = true; rerunSig = sig;
+            return false;
+        }
+        /** True = inputs changed mid-fetch, run once more. */
+        synchronized boolean finish() {
+            if (rerun) {
+                rerun = false; activeSig = rerunSig; rerunSig = null;
+                return true;
+            }
+            active = false; activeSig = null;
+            return false;
+        }
+        synchronized boolean isActive() { return active; }
+        synchronized void reset() {
+            active = false; activeSig = null;
+            rerun = false; rerunSig = null;
+        }
+    }
+    static final FetchGate CONDITIONS_GATE = new FetchGate();
+    static final FetchGate NEWS_GATE = new FetchGate();
+    private static volatile long lastConditionsAttemptAt = 0;
+    private static volatile long lastNewsAttemptAt = 0;
+    static boolean recentAttempt(long lastAt, long now) {
+        return lastAt > 0 && now - lastAt < 60000L;
+    }
     private static final AtomicBoolean CONDITIONS_IN_FLIGHT =
+            new AtomicBoolean(false);
+    private static final AtomicBoolean NEWS_IN_FLIGHT =
             new AtomicBoolean(false);
     static boolean conditionsInFlight() {
         return CONDITIONS_IN_FLIGHT.get();
+    }
+    static boolean newsInFlight() {
+        return NEWS_IN_FLIGHT.get();
+    }
+    private static String conditionsSig(Store s) {
+        StringBuilder b = new StringBuilder();
+        b.append(s.getStr("bc_lat", "")).append(',')
+         .append(s.getStr("bc_lon", "")).append(',')
+         .append(weatherProvider(s)).append(',')
+         .append(weatherApiKey(s).hashCode()).append(',')
+         .append(owmKey(s).hashCode());
+        for (String k : new String[]{"temp", "feels", "humidity",
+                "aqi", "rain", "wind", "uv"})
+            b.append(',').append(s.getBool("bc_cond_" + k, true));
+        return b.toString();
+    }
+    private static String newsSig(Store s) {
+        return keywords(s).toString() + "," + newsPerKeyword(s)
+                + "," + geminiKey(s).hashCode();
+    }
+    private static final List<java.util.function.IntConsumer>
+            conditionsCallbacks = new ArrayList<>();
+    private static final List<java.util.function.IntConsumer>
+            newsCallbacks = new ArrayList<>();
+    private static void fireCallbacks(
+            List<java.util.function.IntConsumer> list, int result) {
+        List<java.util.function.IntConsumer> cbs;
+        synchronized (list) {
+            cbs = new ArrayList<>(list); list.clear();
+        }
+        for (java.util.function.IntConsumer cb : cbs)
+            if (cb != null)
+                new Handler(Looper.getMainLooper())
+                        .post(() -> cb.accept(result));
     }
     static int refreshConditionsNow(Context ctx, Store s,
                                     long nowMs) {
@@ -2306,6 +2400,7 @@ final class Broadcast {
     }
     private static int refreshConditionsInner(Context ctx, Store s,
                                     long nowMs) {
+        lastConditionsAttemptAt = nowMs;
         if (!contentOn(s, "conditions")) return -2;
         if (!hasLocation(s)) {
             logConditionsSkip("manual no-location");
@@ -2341,21 +2436,38 @@ final class Broadcast {
             final Store s,
             final java.util.function.IntConsumer done) {
         if (!masterOn(s)) { if (done != null) done.accept(-2); return; }
-        Exec.network(() -> {
-            int n;
+        synchronized (conditionsCallbacks) {
+            if (done != null) conditionsCallbacks.add(done);
+        }
+        if (!CONDITIONS_GATE.submit(conditionsSig(s))) {
+            DebugLog.log("BROADCAST",
+                    "conditions fetch coalesced (queued/running)");
+            return; // the one fetch fires our callback too
+        }
+        boolean queued = Exec.network(() -> {
+            int n = -1;
             try {
-                n = refreshConditionsNow(ctx, s,
-                        System.currentTimeMillis());
-            } catch (Throwable t) {
-                DebugLog.error("broadcast weather refresh", t);
-                n = -1;
+                do {
+                    try {
+                        n = refreshConditionsNow(ctx, s,
+                                System.currentTimeMillis());
+                    } catch (Throwable e) {
+                        DebugLog.error(
+                                "broadcast weather refresh", e);
+                        n = -1;
+                    }
+                } while (CONDITIONS_GATE.finish());
+            } finally {
+                // Gate already cleared by finish() on the normal
+                // path; broadcastChanged re-renders at once.
+                OverlayService.broadcastChanged();
+                fireCallbacks(conditionsCallbacks, n);
             }
-            final int result = n;
-            OverlayService.broadcastChanged();
-            if (done != null)
-                new Handler(Looper.getMainLooper())
-                        .post(() -> done.accept(result));
         });
+        if (!queued) { // queue full: never wedge the gate
+            CONDITIONS_GATE.reset();
+            fireCallbacks(conditionsCallbacks, -1);
+        }
     }
     /** Fetch news NOW, ignoring the once-a-day gate (keyword /
      *  count change, manual Refresh news now). Background thread
@@ -2363,6 +2475,16 @@ final class Broadcast {
      *  cache kept), -2 nothing to fetch. New cache replaces the
      *  old even when empty (no fresh headline = old deleted). */
     static int refreshNewsNow(Store s, long nowMs) {
+        if (!NEWS_IN_FLIGHT.compareAndSet(false, true)) {
+            DebugLog.log("BROADCAST",
+                    "news fetch skip in-flight");
+            return 0; // a fetch is already running; not an error
+        }
+        try { return refreshNewsInner(s, nowMs); }
+        finally { NEWS_IN_FLIGHT.set(false); }
+    }
+    private static int refreshNewsInner(Store s, long nowMs) {
+        lastNewsAttemptAt = nowMs;
         if (!contentOn(s, "news") || keywords(s).isEmpty()) return -2;
         String text = fetchNews(s, nowMs);
         if (text == null) {
@@ -2389,19 +2511,38 @@ final class Broadcast {
     static void refreshNewsAsync(final Context ctx, final Store s,
             final java.util.function.IntConsumer done) {
         if (!masterOn(s)) { if (done != null) done.accept(-2); return; }
-        s.putLong("bc_news_at", 0);
-        Exec.network(() -> {
-            int n;
-            try { n = refreshNewsNow(s, System.currentTimeMillis()); }
-            catch (Throwable t) {
-                DebugLog.error("broadcast news refresh", t); n = -1;
+        // No bc_news_at=0 reset: this fetch bypasses due()
+        // directly, and the reset made a queued refreshDue
+        // repeat the fetch back-to-back (v1.1.23 log).
+        synchronized (newsCallbacks) {
+            if (done != null) newsCallbacks.add(done);
+        }
+        if (!NEWS_GATE.submit(newsSig(s))) {
+            DebugLog.log("BROADCAST",
+                    "news fetch coalesced (queued/running)");
+            return; // the one fetch fires our callback too
+        }
+        boolean queued = Exec.network(() -> {
+            int n = -1;
+            try {
+                do {
+                    try {
+                        n = refreshNewsNow(s,
+                                System.currentTimeMillis());
+                    } catch (Throwable e) {
+                        DebugLog.error("broadcast news refresh", e);
+                        n = -1;
+                    }
+                } while (NEWS_GATE.finish());
+            } finally {
+                OverlayService.broadcastChanged();
+                fireCallbacks(newsCallbacks, n);
             }
-            final int result = n;
-            OverlayService.broadcastChanged();
-            if (done != null)
-                new Handler(Looper.getMainLooper())
-                        .post(() -> done.accept(result));
         });
+        if (!queued) { // queue full: never wedge the gate
+            NEWS_GATE.reset();
+            fireCallbacks(newsCallbacks, -1);
+        }
     }
     static int cachedNewsCount(Store s) {
         String c = s.getStr(NEWS_CACHE, "");

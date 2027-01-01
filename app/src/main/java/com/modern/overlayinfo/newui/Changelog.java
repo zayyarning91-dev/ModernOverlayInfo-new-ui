@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 25. */
-    static final String CURRENT_VERSION = "1.1.23-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 26. */
+    static final String CURRENT_VERSION = "1.1.24-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Duplicate fetches fixed: adding a keyword or refreshing no longer fetches news (and the Gemini summary) or weather (and RainViewer) twice back-to-back -- identical queued fetches now coalesce into one, and changed inputs still trigger exactly one fresh fetch",
+            "v1.1.24-beta, versionCode 26; APK name ends with -new-ui"),
+        new Entry("v1.1.23-beta",
             "Rain now comes from RainViewer live radar (real reflectivity at your exact location, free public API, no key) instead of the weather provider model -- the provider still supplies temperature, feels-like and the rest. Weak echo under 15 dBZ honestly reads No rain, and if the radar is unavailable, stale, or has no coverage at your location, the provider rain value is used as before. Radar by RainViewer (rainviewer.com)",
             "v1.1.23-beta, versionCode 25; APK name ends with -new-ui"),
         new Entry("v1.1.22-beta",
