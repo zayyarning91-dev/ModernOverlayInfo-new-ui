@@ -170,6 +170,49 @@ final class Broadcast {
         if (textLen <= 28) return base;
         return Math.max(base, Math.min(30000L, textLen * 170L));
     }
+    /** News headline roll completion time (v1.1.18): entrance
+     *  + ~1s start hold + travel at ~30dp/s (1dp/33ms fg,
+     *  2dp/66ms bg -- same speed) + ~1s end hold. Rotation
+     *  waits for this instead of cutting the headline at the
+     *  default display duration. 0 when not rolling. Pure. */
+    static long newsRollMs(int rollMaxPx, float density,
+                           int entranceMs) {
+        if (rollMaxPx <= 0 || density <= 0f) return 0;
+        long travelDp = (long) Math.ceil(rollMaxPx / density);
+        return Math.max(0, entranceMs) + 1000L
+                + travelDp * 33L + 1000L;
+    }
+    // Banner text style (v1.1.18): own colour/shadow/outline.
+    // Unset keys fall back to the current mode style / existing
+    // broadcast label colour, so upgrading changes nothing
+    // until the owner picks a value on the Broadcast page.
+    static int textColor(Store s, int fallback) {
+        return s.prefs.contains("bc_text_color")
+                ? s.getInt("bc_text_color", fallback) | 0xFF000000
+                : fallback;
+    }
+    static boolean shadowOn(Store s, Store.Mode m) {
+        return s.prefs.contains("bc_shadow_on")
+                ? s.getBool("bc_shadow_on", true)
+                : m == null || m.shadowOn;
+    }
+    static int shadowStrength(Store s, Store.Mode m) {
+        return TextFx.clampStrength(s.prefs.contains(
+                "bc_shadow_strength")
+                ? s.getInt("bc_shadow_strength", 70)
+                : m == null ? 70 : m.shadowStrength);
+    }
+    static boolean outlineOn(Store s, Store.Mode m) {
+        return s.prefs.contains("bc_outline_on")
+                ? s.getBool("bc_outline_on", true)
+                : m == null || m.outlineOn;
+    }
+    static int outlineStrength(Store s, Store.Mode m) {
+        return TextFx.clampStrength(s.prefs.contains(
+                "bc_outline_strength")
+                ? s.getInt("bc_outline_strength", 70)
+                : m == null ? 70 : m.outlineStrength);
+    }
     /** Pure: does this text need rolling inside the slot? */
     static boolean needsRolling(float textPx, int slotPx) {
         return slotPx > 0 && textPx > slotPx - 4;

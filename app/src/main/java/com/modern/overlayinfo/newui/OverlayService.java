@@ -1057,9 +1057,23 @@ public class OverlayService extends Service {
                 ? Broadcast.durationSec(store) * 1000L
                 : Broadcast.displayMs(cur.kind, cur.text.length(),
                         Broadcast.durationSec(store));
-        // v1.10.15: rotation twice as slow in background.
-        handler.postDelayed(broadcastRotate,
-                BackgroundCpu.broadcastDelayMs(baseDelay,
+        // v1.1.18: a rolling news headline stays until its
+        // full roll completes (entrance + holds + travel),
+        // never cut at the default duration; the background
+        // doubling/60s cap must not cut or stretch it either
+        // (roll speed is the same fg/bg). Non-rolling news
+        // and every other kind keep the duration above.
+        long newsRoll = cur != null && "news".equals(cur.kind)
+                && broadcastRolling
+                ? Broadcast.newsRollMs(broadcastRollMaxPx,
+                        getResources().getDisplayMetrics().density,
+                        "None".equals(Broadcast.animation(store))
+                                ? 0 : Broadcast.animationMs(store))
+                : 0;
+        handler.postDelayed(broadcastRotate, newsRoll > 0
+                ? newsRoll
+                // v1.10.15: rotation twice as slow in background.
+                : BackgroundCpu.broadcastDelayMs(baseDelay,
                         appForeground()));
     }
     /** Master/content/mode/settings changed (Settings, QS tile,
@@ -1256,20 +1270,27 @@ public class OverlayService extends Service {
         }
         // Centre-group style, restyled only when it actually
         // changed (per-tick restyle would flash the status bar).
+        // Banner own colour/shadow/outline (v1.1.18); unset
+        // keys fall back to mode style / label colour.
+        int bcColor = Broadcast.textColor(store,
+                LabelColors.resolve(this, store, "broadcast"));
         String sig = m.id + "|" + m.textSize + "|" + m.letterSpacing
-                + "|" + m.font + "|" + m.outlineOn + "|"
-                + m.outlineStrength + "|" + m.shadowOn + "|"
-                + m.shadowStrength;
+                + "|" + m.font + "|" + Broadcast.outlineOn(store, m)
+                + "|" + Broadcast.outlineStrength(store, m)
+                + "|" + Broadcast.shadowOn(store, m) + "|"
+                + Broadcast.shadowStrength(store, m)
+                + "|" + bcColor;
         if (!sig.equals(broadcastStyleSig)) {
             broadcastStyleSig = sig;
             broadcastText.setAlpha(1f);
             broadcastText.setTextSize(m.textSize);
             broadcastText.setLetterSpacing(m.letterSpacing);
             broadcastText.setTypeface(fontFor(m.font));
-            broadcastText.setFx(m.outlineOn, m.outlineStrength,
-                    m.shadowOn, m.shadowStrength);
-            broadcastText.setTextColor(
-                    LabelColors.resolve(this, store, "broadcast"));
+            broadcastText.setFx(Broadcast.outlineOn(store, m),
+                    Broadcast.outlineStrength(store, m),
+                    Broadcast.shadowOn(store, m),
+                    Broadcast.shadowStrength(store, m));
+            broadcastText.setTextColor(bcColor);
             // Warm color-emoji glyphs now, not on the first
             // headline change (?? flash, owner v1.10.8).
             broadcastText.warmGlyphs(Broadcast.EMOJI_WARM);

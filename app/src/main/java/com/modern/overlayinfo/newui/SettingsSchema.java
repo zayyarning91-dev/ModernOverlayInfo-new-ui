@@ -245,6 +245,13 @@ final class SettingsSchema {
         // bc_owm_key are deliberately absent (like lyrics keys):
         // they never export and never import.
         t.add(str("bc_weather_provider", 16));
+        // Banner text style (v1.1.18).
+        t.add(integer("bc_text_color",
+                Integer.MIN_VALUE, Integer.MAX_VALUE));
+        t.add(bool("bc_shadow_on"));
+        t.add(integer("bc_shadow_strength", 0, 100));
+        t.add(bool("bc_outline_on"));
+        t.add(integer("bc_outline_strength", 0, 100));
         return t;
     }
 

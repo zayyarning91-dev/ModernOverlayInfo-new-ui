@@ -1434,6 +1434,9 @@ public class MainActivity extends Activity
                     delta, min, max);
             store.putInt(key, next);
             val.setText(next + unit);
+            if (key.startsWith("bc_shadow")
+                    || key.startsWith("bc_outline"))
+                refreshBroadcastPreviewStyle();
             OverlayService.broadcastChanged();
         };
         TextView minus = Theme.pillButton(this, "\u2212", false, v -> {});
@@ -1513,9 +1516,12 @@ public class MainActivity extends Activity
         broadcastPreview.setLetterSpacing(cm.letterSpacing);
         broadcastPreview.setTypeface(
                 OverlayService.fontFor(cm.font));
-        broadcastPreview.setFx(cm.outlineOn, cm.outlineStrength,
-                cm.shadowOn, cm.shadowStrength);
-        broadcastPreview.setTextColor(Color.WHITE);
+        broadcastPreview.setFx(Broadcast.outlineOn(store, cm),
+                Broadcast.outlineStrength(store, cm),
+                Broadcast.shadowOn(store, cm),
+                Broadcast.shadowStrength(store, cm));
+        broadcastPreview.setTextColor(Broadcast.textColor(store,
+                LabelColors.resolve(this, store, "broadcast")));
         broadcastPreview.warmGlyphs(Broadcast.EMOJI_WARM);
         broadcastPreview.setGravity(Gravity.CENTER);
         broadcastPreview.setSingleLine(true);
@@ -1998,6 +2004,30 @@ public class MainActivity extends Activity
         play.addView(accessRow("spark", "Preview animation",
                 "Play the transition on the preview above",
                 v -> animateBroadcastPreview()));
+        // Banner text style (v1.1.18): own colour/shadow/
+        // outline; defaults follow the current mode style
+        // until a value is picked here.
+        play.addView(accessRow("tag", "Banner text colour",
+                "Tap to pick a colour",
+                v -> bannerColorDialog()));
+        play.addView(switchRow("tag", "Banner text shadow",
+                "Shadow behind banner text",
+                "bc_shadow_on", Broadcast.shadowOn(store, cm),
+                () -> { refreshBroadcastPreviewStyle();
+                        OverlayService.broadcastChanged(); }));
+        play.addView(broadcastStepperRow("Shadow strength",
+                "bc_shadow_strength",
+                Broadcast.shadowStrength(store, cm),
+                0, 100, 5, "%"));
+        play.addView(switchRow("tag", "Banner text outline",
+                "Outline around banner text",
+                "bc_outline_on", Broadcast.outlineOn(store, cm),
+                () -> { refreshBroadcastPreviewStyle();
+                        OverlayService.broadcastChanged(); }));
+        play.addView(broadcastStepperRow("Outline strength",
+                "bc_outline_strength",
+                Broadcast.outlineStrength(store, cm),
+                0, 100, 5, "%"));
         play.addView(switchRow("target", "Location auto update",
                 Broadcast.locationName(store).isEmpty()
                         ? "Use current location for local weather"
@@ -2691,13 +2721,48 @@ public class MainActivity extends Activity
      *  the label sheet), live preview in the chosen colour, and
      *  only the selected hex shown -- never a hex-only list. */
     void lyricsColorDialog(boolean main) {
-        final int[] cur = {main ? store.lyricsMainColor()
-                : store.lyricsTransColor()};
+        colorSwatchDialog(main ? "Main lyric colour"
+                        : "Translation colour",
+                main ? "Main lyric preview" : "Translation preview",
+                main ? store.lyricsMainColor()
+                        : store.lyricsTransColor(),
+                c -> { if (main) store.setLyricsMainColor(c);
+                       else store.setLyricsTransColor(c); },
+                () -> { OverlayService.refreshNow();
+                        showSubPage("lyrics"); });
+    }
+    void bannerColorDialog() {
+        store.loadModes();
+        colorSwatchDialog("Banner text colour",
+                "Banner text preview",
+                Broadcast.textColor(store, LabelColors.resolve(
+                        this, store, "broadcast")),
+                c -> store.putInt("bc_text_color", c),
+                () -> { refreshBroadcastPreviewStyle();
+                        OverlayService.broadcastChanged();
+                        showSubPage("broadcast"); });
+    }
+    /** Restyle the Broadcast page preview in place. */
+    void refreshBroadcastPreviewStyle() {
+        if (broadcastPreview == null) return;
+        store.loadModes();
+        Store.Mode cm = store.currentMode();
+        broadcastPreview.setFx(Broadcast.outlineOn(store, cm),
+                Broadcast.outlineStrength(store, cm),
+                Broadcast.shadowOn(store, cm),
+                Broadcast.shadowStrength(store, cm));
+        broadcastPreview.setTextColor(Broadcast.textColor(store,
+                LabelColors.resolve(this, store, "broadcast")));
+        broadcastPreview.invalidate();
+    }
+    void colorSwatchDialog(String title, String previewText,
+            int initial, java.util.function.IntConsumer setter,
+            Runnable done) {
+        final int[] cur = {initial};
         LinearLayout box = Theme.col(this);
         box.setPadding(Theme.dp(this, 16), Theme.dp(this, 12),
                 Theme.dp(this, 16), Theme.dp(this, 8));
-        final TextView preview = Theme.text(this,
-                main ? "Main lyric preview" : "Translation preview",
+        final TextView preview = Theme.text(this, previewText,
                 16, cur[0] | 0xFF000000, true);
         preview.setGravity(Gravity.CENTER);
         preview.setBackgroundColor(Color.BLACK);
@@ -2733,8 +2798,7 @@ public class MainActivity extends Activity
                         + LabelColors.formatHex(c));
                 cell.setOnClickListener(v -> {
                     cur[0] = c;
-                    if (main) store.setLyricsMainColor(c);
-                    else store.setLyricsTransColor(c);
+                    setter.accept(c);
                     preview.setTextColor(c);
                     selHex.setText(LabelColors.formatHex(c));
                     for (int j = 0; j < swatches.size(); j++)
@@ -2744,6 +2808,10 @@ public class MainActivity extends Activity
                                         ? Theme.ACCENT
                                         : Theme.BORDER_SOFT));
                     OverlayService.refreshNow();
+                    if (title.startsWith("Banner")) {
+                        refreshBroadcastPreviewStyle();
+                        OverlayService.broadcastChanged();
+                    }
                 });
                 swatches.add(sw);
                 prow.addView(cell, Theme.lpW(this, 1));
@@ -2751,13 +2819,10 @@ public class MainActivity extends Activity
             box.addView(prow);
         }
         new AlertDialog.Builder(this)
-                .setTitle(main ? "Main lyric colour"
-                        : "Translation colour")
+                .setTitle(title)
                 .setView(box)
-                .setPositiveButton("Done", (d, w) -> {
-                    OverlayService.refreshNow();
-                    showSubPage("lyrics");
-                }).show();
+                .setPositiveButton("Done", (d, w) -> done.run())
+                .show();
     }
     View lyricsStepperRow(String label, String key, int def, int min,
                           int max, int step, String unit) {

@@ -604,13 +604,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.17-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.18-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog nineteen entries so far",Changelog.entries().size()==19);
+        ok("changelog twenty entries so far",Changelog.entries().size()==20);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.17-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.18-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -835,7 +835,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.17-beta"));
+            &&Changelog.latestVersion().equals("v1.1.18-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2754,7 +2754,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 19",build6.contains("VERSION_CODE=19"));
+            ok("version code 20",build6.contains("VERSION_CODE=20"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2844,11 +2844,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.17-beta")
-                    &&build192.contains("VERSION_CODE=19")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.18-beta")
+                    &&build192.contains("VERSION_CODE=20")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.17-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.18-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -3433,6 +3433,19 @@ public class DebugTests {
             eq("bc displayms news rolling",Broadcast.displayMs("news",100,8),17000L);
             eq("bc displayms conditions rolling",Broadcast.displayMs("conditions",100,8),17000L);
             eq("bc displayms short",Broadcast.displayMs("world",10,8),8000L);
+            // Owner 2027-01-01: rolling news waits for the
+            // full roll (entrance+holds+travel), not duration.
+            eq("bc news roll ms",Broadcast.newsRollMs(300,3f,700),6000L);
+            eq("bc news roll none",Broadcast.newsRollMs(0,3f,700),0L);
+            ok("bc news roll longer travel longer wait",
+                Broadcast.newsRollMs(900,3f,0)
+                    >Broadcast.newsRollMs(300,3f,0));
+            ok("bc style schema exportable",
+                SettingsSchema.BY_KEY.get("bc_text_color").exportable
+                &&SettingsSchema.BY_KEY.get("bc_shadow_on").exportable
+                &&SettingsSchema.BY_KEY.get("bc_shadow_strength").exportable
+                &&SettingsSchema.BY_KEY.get("bc_outline_on").exportable
+                &&SettingsSchema.BY_KEY.get("bc_outline_strength").exportable);
             ok("bc needs rolling",Broadcast.needsRolling(300f,260)
                 &&!Broadcast.needsRolling(200f,260));
             // Feels OFF rebuilds from structured + legacy cache.

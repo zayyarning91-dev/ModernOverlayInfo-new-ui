@@ -433,6 +433,14 @@ final class DebugLog {
               .append(store.getBool("bc_conditions", true))
               .append(" newsOn=")
               .append(store.getBool("bc_news", false))
+              .append(" bcTextColor=#").append(Integer.toHexString(
+                      Broadcast.textColor(store, 0xFFFFFFFF)))
+              .append(" bcShadow=").append(
+                      Broadcast.shadowOn(store, m)).append("/")
+              .append(Broadcast.shadowStrength(store, m))
+              .append(" bcOutline=").append(
+                      Broadcast.outlineOn(store, m)).append("/")
+              .append(Broadcast.outlineStrength(store, m))
               .append(" calendarOn=")
               .append(store.getBool("bc_calendar", true))
               .append(" holidaysOn=")
