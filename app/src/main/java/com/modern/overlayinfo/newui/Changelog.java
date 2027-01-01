@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 20. */
-    static final String CURRENT_VERSION = "1.1.18-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 21. */
+    static final String CURRENT_VERSION = "1.1.19-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "News headline now rolls exactly once from start to end, holds briefly at the end, then moves to the next item -- it no longer wraps back and rolls the same headline again (the roll cycle looped, and the entrance animation zeroed the roll distance so rotation waited far too long)",
+            "v1.1.19-beta, versionCode 21; APK name ends with -new-ui"),
+        new Entry("v1.1.18-beta",
             "News headlines now stay until the full headline roll finishes (entrance, holds and travel) instead of being cut at the default display duration; non-rolling items keep their duration",
             "Banner text style on the Broadcast Feed page: text colour swatch picker, shadow on/off + strength, outline on/off + strength; until you pick values the banner keeps following the current mode style",
             "v1.1.18-beta, versionCode 20; APK name ends with -new-ui"),

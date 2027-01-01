@@ -878,6 +878,15 @@ public class OverlayService extends Service {
     private boolean broadcastManualRoll = false;
     private int broadcastRollFrame = 0;
     private int broadcastRollMaxPx = 0;
+    // Current item kind + its roll travel, kept across the
+    // entrance animation: stopBroadcastMarquee() zeroes
+    // broadcastRollMaxPx while the entrance owns the view,
+    // and scheduleBroadcastRotate() runs AFTER that, so
+    // reading broadcastRollMaxPx there gave 0, newsRollMs
+    // returned 0, and rotation fell back to the long
+    // displayMs delay -- the headline looped meanwhile.
+    private String broadcastCurrentKind = null;
+    private int broadcastItemRollMaxPx = 0;
     private final Runnable broadcastMarqueeStep = new Runnable() {
         @Override public void run() {
             if (destroyed || !screenOn || chargeOnly
@@ -903,8 +912,11 @@ public class OverlayService extends Service {
             int step = Math.max(1, Theme.dp(OverlayService.this,
                     fg ? 1 : 2));
             int pause = fg ? 30 : 15; // ~1s hold either way
+            // News headline rolls exactly once then holds
+            // at the end; other long items keep looping.
             int off = BackgroundCpu.marqueeOffset(
-                    broadcastRollFrame, broadcastRollMaxPx, step, pause);
+                    broadcastRollFrame, broadcastRollMaxPx, step,
+                    pause, !"news".equals(broadcastCurrentKind));
             off = BackgroundCpu.clampScrollX(off, broadcastRollMaxPx);
             if (broadcastText.getTranslationX() != -off)
                 broadcastText.setTranslationX(-off);
@@ -920,6 +932,7 @@ public class OverlayService extends Service {
      *  end-hold when tx had to be clamped to the end. */
     private void updateBroadcastRollMax(int maxPx) {
         broadcastRollMaxPx = Math.max(0, maxPx);
+        broadcastItemRollMaxPx = broadcastRollMaxPx;
         // Only clamp while the manual roll owns tx; during
         // an entrance animation tx belongs to the animator
         // and clamping it would fight the transition.
@@ -961,8 +974,10 @@ public class OverlayService extends Service {
         android.text.Layout layout = broadcastText.getLayout();
         return " scrollX=" + broadcastText.getScrollX()
                 + " tx=" + broadcastText.getTranslationX()
+                + " kind=" + broadcastCurrentKind
                 + " rolling=" + broadcastRolling
                 + " rollMaxPx=" + broadcastRollMaxPx
+                + " itemRollMaxPx=" + broadcastItemRollMaxPx
                 + " ellipsize=" + broadcastText.getEllipsize()
                 + " selected=" + broadcastText.isSelected()
                 + " layoutW=" + (layout == null ? -1
@@ -1057,7 +1072,8 @@ public class OverlayService extends Service {
                 ? Broadcast.durationSec(store) * 1000L
                 : Broadcast.displayMs(cur.kind, cur.text.length(),
                         Broadcast.durationSec(store));
-        // v1.1.18: a rolling news headline stays until its
+        // v1.1.18/19: a rolling news headline rolls ONCE
+        // and stays until its
         // full roll completes (entrance + holds + travel),
         // never cut at the default duration; the background
         // doubling/60s cap must not cut or stretch it either
@@ -1065,7 +1081,8 @@ public class OverlayService extends Service {
         // and every other kind keep the duration above.
         long newsRoll = cur != null && "news".equals(cur.kind)
                 && broadcastRolling
-                ? Broadcast.newsRollMs(broadcastRollMaxPx,
+                ? Broadcast.newsRollMs(Math.max(broadcastRollMaxPx,
+                        broadcastItemRollMaxPx),
                         getResources().getDisplayMetrics().density,
                         "None".equals(Broadcast.animation(store))
                                 ? 0 : Broadcast.animationMs(store))
@@ -1212,6 +1229,7 @@ public class OverlayService extends Service {
         if (broadcastItems.isEmpty()) return;
         Broadcast.Item item = broadcastItems.get(
                 Math.min(broadcastIndex, broadcastItems.size() - 1));
+        broadcastCurrentKind = item.kind;
         Store.Mode m = store.currentMode();
         if (broadcastText == null) {
             broadcastText = new OutlineTextView(this, true);

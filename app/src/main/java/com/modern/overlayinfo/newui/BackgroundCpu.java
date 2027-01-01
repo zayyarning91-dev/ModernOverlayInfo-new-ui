@@ -60,10 +60,21 @@ final class BackgroundCpu {
      *  for pauseFrames, roll to maxOffset, hold, then reset. */
     static int marqueeOffset(int frame, int maxOffset,
             int stepPx, int pauseFrames) {
+        return marqueeOffset(frame, maxOffset, stepPx,
+                pauseFrames, true);
+    }
+    /** loop=false (news headline, owner 2027-01-01): roll
+     *  start-to-end exactly ONCE, then hold at maxOffset --
+     *  never wrap back to the start and roll again. The
+     *  modulo cycle above was why one headline rolled
+     *  repeatedly until the rotation timer fired. Pure. */
+    static int marqueeOffset(int frame, int maxOffset,
+            int stepPx, int pauseFrames, boolean loop) {
         if (maxOffset <= 0 || stepPx <= 0) return 0;
         int rollFrames = (maxOffset + stepPx - 1) / stepPx;
         int cycle = pauseFrames + rollFrames + pauseFrames;
-        int f = ((frame % cycle) + cycle) % cycle;
+        int f = loop ? ((frame % cycle) + cycle) % cycle
+                : Math.max(0, frame);
         if (f < pauseFrames) return 0;
         if (f >= pauseFrames + rollFrames) return maxOffset;
         return Math.min(maxOffset, (f - pauseFrames + 1) * stepPx);
