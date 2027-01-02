@@ -8,6 +8,8 @@ import android.content.pm.*;
 import android.content.pm.ServiceInfo;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.media.*;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -66,6 +68,18 @@ public class OverlayService extends Service {
     // refresh at once instead of waiting out the interval.
     private ConnectivityManager.NetworkCallback networkCallback;
     private long lastReconnectWeatherAt = 0;
+    // Front camera in use (owner 2027-01-02): banner + lyric
+    // pause while any front camera is unavailable (in use by
+    // another app), resume when it becomes available again.
+    // AvailabilityCallback needs no CAMERA permission and
+    // opens no camera. Registered only while overlay is on
+    // and banner or lyrics master is on (disabled = zero work).
+    private CameraManager.AvailabilityCallback cameraCallback;
+    private final java.util.Set<String> frontCameraIds =
+            new java.util.HashSet<>();
+    private final java.util.Set<String> unavailableCameraIds =
+            new java.util.HashSet<>();
+    private volatile boolean frontCameraInUse = false;
     // Single tick scheduler state (main thread only, except destroyed
     // which refreshNow() reads from any thread). Exactly one tickLoop
     // is ever queued: scheduleTick() is the only way to post it.
@@ -193,6 +207,7 @@ public class OverlayService extends Service {
     static boolean lyricsListeningActive() {
         OverlayService s = instance;
         return s != null && !s.destroyed && s.screenOn
+                && !s.frontCameraInUse
                 && !s.chargeOnly && s.store != null
                 && s.store.overlayOn()
                 && s.store.currentMode().allLabels().contains("lyrics");
@@ -481,6 +496,100 @@ public class OverlayService extends Service {
                 BackgroundCpu.watchdogDelayMs(appForeground()));
     }
 
+    /** Pure: any front camera currently unavailable (in use). */
+    static boolean frontInUseState(java.util.Set<String> front,
+            java.util.Set<String> unavailable) {
+        if (front == null || unavailable == null) return false;
+        for (String id : unavailable)
+            if (front.contains(id)) return true;
+        return false;
+    }
+    /** Pure: watch the front camera only while something it
+     *  pauses can actually show (disabled = zero work). */
+    static boolean cameraWatchWanted(boolean overlayOn,
+            boolean broadcastMaster, boolean lyricsMaster) {
+        return overlayOn && (broadcastMaster || lyricsMaster);
+    }
+    static boolean frontCameraInUse() {
+        OverlayService s = instance;
+        return s != null && !s.destroyed && s.frontCameraInUse;
+    }
+    /** Register/unregister the availability callback to match
+     *  cameraWatchWanted. Main thread only. */
+    private void syncCameraWatch() {
+        if (destroyed || store == null) return;
+        boolean wanted = cameraWatchWanted(store.overlayOn(),
+                Broadcast.masterOn(store), Lyrics.masterOn(store));
+        if (wanted == (cameraCallback != null)) return;
+        try {
+            CameraManager cm = (CameraManager)
+                    getSystemService(CAMERA_SERVICE);
+            if (cm == null) return;
+            if (!wanted) {
+                cm.unregisterAvailabilityCallback(cameraCallback);
+                cameraCallback = null;
+                unavailableCameraIds.clear();
+                if (frontCameraInUse) {
+                    frontCameraInUse = false;
+                    DebugLog.log("CAMERA", "front camera watch off"
+                            + " (banner/lyrics disabled), pause cleared");
+                }
+                return;
+            }
+            frontCameraIds.clear();
+            for (String id : cm.getCameraIdList()) {
+                try {
+                    Integer facing = cm.getCameraCharacteristics(id)
+                            .get(CameraCharacteristics.LENS_FACING);
+                    if (facing != null && facing
+                            == CameraCharacteristics.LENS_FACING_FRONT)
+                        frontCameraIds.add(id);
+                } catch (Throwable ignored) {}
+            }
+            cameraCallback = new CameraManager.AvailabilityCallback() {
+                @Override public void onCameraUnavailable(String id) {
+                    unavailableCameraIds.add(id);
+                    applyFrontCameraState();
+                }
+                @Override public void onCameraAvailable(String id) {
+                    unavailableCameraIds.remove(id);
+                    applyFrontCameraState();
+                }
+            };
+            cm.registerAvailabilityCallback(cameraCallback, handler);
+            DebugLog.log("CAMERA", "front camera watch on frontIds="
+                    + frontCameraIds.size());
+        } catch (Throwable t) {
+            DebugLog.error("camera watch", t);
+            cameraCallback = null;
+        }
+    }
+    /** Front-camera state flipped: pause banner + lyric now,
+     *  or resume both. Main thread (callback handler). */
+    private void applyFrontCameraState() {
+        if (destroyed) return;
+        boolean inUse = frontInUseState(frontCameraIds,
+                unavailableCameraIds);
+        if (inUse == frontCameraInUse) return;
+        frontCameraInUse = inUse;
+        if (inUse) {
+            DebugLog.log("CAMERA", "front camera in use:"
+                    + " banner + lyric paused");
+            hideBroadcast();
+            handler.removeCallbacks(lyricsFastLoop);
+            lyricsFastRunning = false;
+            LabelWindow w = windows.get("lyrics");
+            if (w != null) { removeWindow(w); refreshSeparators();
+                layoutWindows(); }
+            cancelLyricNotification();
+        } else {
+            DebugLog.log("CAMERA", "front camera free:"
+                    + " banner + lyric resumed");
+            updateBroadcast();
+            scheduleTick(0, false);
+        }
+    }
+
     /** Lyrics master toggled (QS tile / Settings): OFF kills the
      *  fast loop and lyric notification at once, then a normal tick
      *  hides the label; ON ticks so lyrics resume. Other labels
@@ -496,6 +605,7 @@ public class OverlayService extends Service {
                 s.cancelLyricNotification();
                 s.applyLyricGate(); // banner resumes at once
             }
+            s.syncCameraWatch();
             s.scheduleTick(0, false);
         };
         if (Looper.myLooper() == Looper.getMainLooper()) apply.run();
@@ -525,7 +635,8 @@ public class OverlayService extends Service {
      *  no media-session IPC, no network, per tick or rotate. */
     static boolean lyricActive() {
         OverlayService s = instance;
-        if (s == null || s.destroyed || s.store == null)
+        if (s == null || s.destroyed || s.store == null
+                || s.frontCameraInUse)
             return false;
         LabelWindow w = s.windows.get("lyrics");
         return lyricActiveState(s.lyricsLoopActive(),
@@ -576,6 +687,7 @@ public class OverlayService extends Service {
             return "windowCount=0 windowOrderIds=[]"
                     + " broadcastAdded=false promptShowing=false"
                     + " lyricWindowVisible=false lyricActive=false"
+                    + " frontCameraInUse=false"
                     + " offlineAnimRunning=false gameCacheSize=0"
                     + " lastValueAnimAtSize=0";
         return "windowCount=" + s.windows.size()
@@ -584,6 +696,8 @@ public class OverlayService extends Service {
                 + " promptShowing=" + s.promptShowing
                 + " lyricWindowVisible=" + lyricWindowVisible()
                 + " lyricActive=" + lyricActive()
+                + " frontCameraInUse=" + s.frontCameraInUse
+                + " cameraWatch=" + (s.cameraCallback != null)
                 + " offlineAnimRunning=" + (s.offlineAnim != null)
                 + " gameCacheSize=" + s.gameCache.size()
                 + " lastValueAnimAtSize=" + s.lastValueAnimAt.size();
@@ -623,6 +737,7 @@ public class OverlayService extends Service {
         createChannels();
         registerReceivers();
         registerNetworkCallback();
+        syncCameraWatch();
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -634,6 +749,7 @@ public class OverlayService extends Service {
         Battery b0 = new Battery(this);
         notePlugState(b0);
         chargeOnly = !store.overlayOn();
+        syncCameraWatch();
         NotifSnapshot snap = buildNotificationSnapshot(b0);
         try {
             if (Build.VERSION.SDK_INT >= 34)
@@ -703,6 +819,15 @@ public class OverlayService extends Service {
         stopAlertRingtone();
         cancelLyricNotification();
         hideOverlay(); hidePrompt();
+        if (cameraCallback != null) {
+            try {
+                CameraManager cm = (CameraManager)
+                        getSystemService(CAMERA_SERVICE);
+                if (cm != null)
+                    cm.unregisterAvailabilityCallback(cameraCallback);
+            } catch (Exception ignored) {}
+            cameraCallback = null;
+        }
         if (networkCallback != null) {
             try {
                 ConnectivityManager cm = (ConnectivityManager)
@@ -1116,7 +1241,8 @@ public class OverlayService extends Service {
         @Override public void run() {
             broadcastRotating = false;
             if (destroyed || !screenOn || chargeOnly) return;
-            if (!Broadcast.shouldShow(store, store.currentMode(),
+            if (frontCameraInUse
+                    || !Broadcast.shouldShow(store, store.currentMode(),
                     lyricActive())) { hideBroadcast(); return; }
             broadcastItems = Broadcast.items(OverlayService.this, store);
             if (broadcastItems.isEmpty()) { hideBroadcast(); return; }
@@ -1173,6 +1299,7 @@ public class OverlayService extends Service {
         if (s == null || s.destroyed) return;
         Runnable r = () -> {
             if (instance != s || s.destroyed) return;
+            s.syncCameraWatch();
             s.broadcastFetchCheckAt = 0;
             s.handler.removeCallbacks(s.broadcastRotate);
             s.broadcastRotating = false;
@@ -1192,11 +1319,13 @@ public class OverlayService extends Service {
         // banner yields immediately, not at window creation.
         boolean lyric = lyricActive();
         boolean show = !destroyed && screenOn && !chargeOnly
+                && !frontCameraInUse
                 && overlayWanted && Settings.canDrawOverlays(this)
                 && Broadcast.shouldShow(store, store.currentMode(), lyric);
         if (!show) {
             String sig = "hidden screen=" + screenOn + " chargeOnly="
-                    + chargeOnly + " overlayWanted=" + overlayWanted
+                    + chargeOnly + " frontCamera=" + frontCameraInUse
+                    + " overlayWanted=" + overlayWanted
                     + " " + Broadcast.stateSummary(this, store,
                             store.currentMode(), lyric);
             if (!sig.equals(broadcastLogSig)) {
@@ -3031,7 +3160,7 @@ public class OverlayService extends Service {
                         "gaming".equals(m.type));
                 // Lyrics: lightweight fast loop only while shown;
                 // full tick stays at normal interval.
-                if (screenOn && !chargeOnly
+                if (screenOn && !chargeOnly && !frontCameraInUse
                         && m.allLabels().contains("lyrics")
                         && store.overlayOn() && Lyrics.masterOn(store)
                         && windows.get("lyrics") != null
@@ -3078,6 +3207,7 @@ public class OverlayService extends Service {
                 Store.Mode m = store.currentMode();
                 LabelWindow w = windows.get("lyrics");
                 if (destroyed || !screenOn || !store.overlayOn() || chargeOnly
+                        || frontCameraInUse
                         || !Lyrics.masterOn(store)
                         || !m.allLabels().contains("lyrics")) {
                     DebugCounters.lyricsStoppedInactive
@@ -3158,6 +3288,7 @@ public class OverlayService extends Service {
     /** All conditions for the lyrics fast loop to run. */
     private boolean lyricsLoopActive() {
         if (destroyed || !screenOn || chargeOnly || store == null
+                || frontCameraInUse
                 || !store.overlayOn() || !Lyrics.masterOn(store))
             return false;
         return store.currentMode().allLabels().contains("lyrics");
@@ -4062,6 +4193,7 @@ public class OverlayService extends Service {
     void updateLyricNotification(boolean force) {
         Lyrics.NotifInfo info = null;
         if (Lyrics.masterOn(store) && store.overlayOn() && !chargeOnly
+                && !frontCameraInUse
                 && store.currentMode().allLabels().contains("lyrics"))
             info = Lyrics.notificationInfo(this, store);
         updateLyricNotification(force, info);

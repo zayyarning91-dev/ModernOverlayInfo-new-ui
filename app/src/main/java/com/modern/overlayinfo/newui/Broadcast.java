@@ -517,6 +517,7 @@ final class Broadcast {
                 + " conditions=" + contentOn(s, "conditions")
                 + " news=" + contentOn(s, "news")
                 + " calendar=" + contentOn(s, "calendar")
+                + " word=" + contentOn(s, "word")
                 + " keywords=" + keywords(s).size()
                 + " newsOffline=" + newsOffline(s)
                 + " geminiKey=" + !geminiKey(s).isEmpty()
@@ -1154,6 +1155,13 @@ final class Broadcast {
         if (contentOn(s, "countday"))
             for (CountDay c : countDays(s))
                 out.add(new Item("countday", countDayText(c, now), ""));
+        // Word of the day (owner 2027-01-02): Bahasa Melayu
+        // daily + workplace with Burmese translation, bundled
+        // list, no fetch -- shows offline like holidays.
+        if (contentOn(s, "word"))
+            out.add(new Item("word", MalayWord.textAt(now,
+                    java.util.TimeZone.getDefault()
+                            .getOffset(now)), ""));
         if (contentOn(s, "conditions")) {
             String cached = s.getStr(CONDITIONS_CACHE, "");
             String combined = rebuildConditions(cached, s);
@@ -1263,7 +1271,7 @@ final class Broadcast {
      *  warm-up so the first headline never flashes ??. */
     static final String[] EMOJI_WARM = {"\uD83D\uDCF0",
             "\uD83C\uDF89", "\uD83D\uDCC6", "\uD83D\uDCC5",
-            "\uD83C\uDF27", "\uD83C\uDF24"};
+            "\uD83C\uDF27", "\uD83C\uDF24", "\uD83D\uDCD6"};
     /** News cache lines: text|link|pubMs (legacy text|link). */
     static List<Item> parseNewsCache(String cached) {
         List<Item> out = new ArrayList<>();
@@ -2812,6 +2820,7 @@ final class Broadcast {
         if ("world".equals(kind) || "local".equals(kind))
             return "\uD83C\uDF89";
         if ("countday".equals(kind)) return "\uD83D\uDCC6";
+        if ("word".equals(kind)) return "\uD83D\uDCD6";
         if ("calendar".equals(kind)) return "\uD83D\uDCC5";
         if ("conditions".equals(kind))
             return isRainText(text)

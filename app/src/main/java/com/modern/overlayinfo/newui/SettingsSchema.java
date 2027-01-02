@@ -218,7 +218,7 @@ final class SettingsSchema {
         // coordinates/name and fetched caches never export.
         t.add(bool("broadcast_on"));
         for (String k : new String[]{"world", "malaysia", "conditions",
-                "news", "calendar", "countday"})
+                "news", "calendar", "countday", "word"})
             t.add(bool("bc_" + k));
         for (String k : new String[]{"temp", "feels", "humidity",
                 "aqi", "rain", "wind", "uv"})

@@ -1418,9 +1418,10 @@ public class MainActivity extends Activity
                 store.putLong("bc_conditions_at", 0);
             // Count days ON = show one right now, not after
             // the rotation comes round (owner v1.10.8).
-            if ("bc_countday".equals(key)
+            if (("bc_countday".equals(key) || "bc_word".equals(key))
                     && store.getBool(key, def))
-                OverlayService.broadcastFocus("countday");
+                OverlayService.broadcastFocus(
+                        "bc_word".equals(key) ? "word" : "countday");
             else OverlayService.broadcastChanged();
         });
     }
@@ -1624,6 +1625,11 @@ public class MainActivity extends Activity
                 "Headlines matching your keywords", "bc_news", false));
         content.addView(broadcastSwitch("calendar", "Calendar",
                 "Upcoming events and reminders", "bc_calendar", true));
+        content.addView(broadcastSwitch("tag", "Word of the day",
+                "Bahasa Melayu daily + workplace \u00b7 "
+                        + "\u1019\u103c\u1014\u103a\u1019\u102c"
+                        + "\u1018\u102c\u101e\u102c\u1015\u103c\u1014\u103a",
+                "bc_word", true));
 
         LinearLayout hol = detailCard();
         addExpandableGroup(page, "grid", "Local holidays", hol);

@@ -118,8 +118,11 @@ final class Metrics {
                 return Math.min(0, d) + " mAh";
             }
             case "lyrics":
-                // Master OFF: no media/network read at all, label hides.
-                if (!Lyrics.masterOn(store)) return "";
+                // Master OFF / front camera in use: no media or
+                // network read at all, label hides (paused).
+                if (!Lyrics.masterOn(store)
+                        || OverlayService.frontCameraInUse())
+                    return "";
                 // Network/media read only because this label is shown.
                 return Lyrics.currentLine(ctx, store);
             default:

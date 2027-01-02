@@ -649,13 +649,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.26-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.27-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog twenty-eight entries so far",Changelog.entries().size()==28);
+        ok("changelog twenty-nine entries so far",Changelog.entries().size()==29);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.26-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.27-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -880,7 +880,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.26-beta"));
+            &&Changelog.latestVersion().equals("v1.1.27-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2799,7 +2799,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 28",build6.contains("VERSION_CODE=28"));
+            ok("version code 29",build6.contains("VERSION_CODE=29"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2889,11 +2889,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.26-beta")
-                    &&build192.contains("VERSION_CODE=28")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.27-beta")
+                    &&build192.contains("VERSION_CODE=29")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.26-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.27-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -3634,7 +3634,7 @@ public class DebugTests {
                 "\uD83D\uDC68\u200D\uD83D\uDC69 x",0),5);
             eq("bc combining cluster",OutlineTextView.nextClusterEnd(
                 "e\u0301x",0),2);
-            eq("bc emoji warm set",Broadcast.EMOJI_WARM.length,6);
+            eq("bc emoji warm set",Broadcast.EMOJI_WARM.length,7);
             eq("bc pos x clamp",Broadcast.clampPosXDp(999),200);
             eq("bc pos y clamp",Broadcast.clampPosYDp(-999),-24);
             // Old-data migration helpers (v1.10.6).
@@ -3794,7 +3794,7 @@ public class DebugTests {
                 ok("bc v1108 emoji interleave countday",
                     svc.contains("broadcastFocus")
                     &&svc.contains("warmGlyphs(Broadcast.EMOJI_WARM)")
-                    &&main.contains("broadcastFocus(\"countday\")")
+                    &&main.contains("broadcastFocus(")
                     &&bc.contains("interleaveNews("));
                 // v1.10.9 weather wedge: empty cache fetches
                 // even when the timer says not due; recent
@@ -5586,6 +5586,7 @@ public class DebugTests {
         }
 
         v1125Tests();
+        v1127Tests();
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
     }
@@ -5726,4 +5727,96 @@ public class DebugTests {
         }
     }
 
+    static void v1127Tests() {
+        // v1.1.27: Malay word of the day + front camera pause.
+        ok("malay word count", MalayWord.count() >= 180);
+        ok("malay daily and work both present",
+            MalayWord.DAILY.length >= 90
+            && MalayWord.WORK.length >= 90);
+        boolean allFilled = true;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < MalayWord.count(); i++) {
+            String[] e = MalayWord.entryAt(i);
+            if (e[0].isEmpty() || e[1].isEmpty()
+                    || !seen.add(e[0])) allFilled = false;
+            // Burmese translation must contain Myanmar script.
+            boolean my = false;
+            for (char c : e[1].toCharArray())
+                if (c >= 0x1000 && c <= 0x109F) my = true;
+            if (!my) allFilled = false;
+        }
+        ok("malay entries filled unique burmese", allFilled);
+        // Alternates daily / workplace.
+        eq("malay first daily", MalayWord.entryAt(0)[0],
+            MalayWord.DAILY[0][0]);
+        eq("malay second work", MalayWord.entryAt(1)[0],
+            MalayWord.WORK[0][0]);
+        // Same local day = same word; next day = next word.
+        long dayMs = 86400000L;
+        String t0 = MalayWord.textAt(20000L * dayMs + 3600000L, 0);
+        eq("malay same day same word",
+            MalayWord.textAt(20000L * dayMs + 7200000L, 0), t0);
+        ok("malay next day changes",
+            !MalayWord.textAt(20001L * dayMs + 3600000L, 0)
+                .equals(t0));
+        ok("malay text format", t0.contains(" \u2014 "));
+        // Timezone offset moves the local day boundary.
+        eq("malay tz day", MalayWord.localDay(
+            20000L * dayMs - 3600000L, 8L * 3600000L), 20000L);
+        eq("malay word emoji", Broadcast.emojiFor("word", "x"),
+            "\uD83D\uDCD6");
+        // Front camera pure gates.
+        java.util.Set<String> front =
+            new java.util.HashSet<>(java.util.Arrays.asList("1"));
+        ok("front in use", OverlayService.frontInUseState(front,
+            new java.util.HashSet<>(java.util.Arrays.asList("1"))));
+        ok("back camera does not pause",
+            !OverlayService.frontInUseState(front,
+            new java.util.HashSet<>(java.util.Arrays.asList("0"))));
+        ok("front free", !OverlayService.frontInUseState(front,
+            new java.util.HashSet<String>()));
+        ok("camera watch wanted banner",
+            OverlayService.cameraWatchWanted(true, true, false));
+        ok("camera watch wanted lyrics",
+            OverlayService.cameraWatchWanted(true, false, true));
+        ok("camera watch off both disabled",
+            !OverlayService.cameraWatchWanted(true, false, false));
+        ok("camera watch off overlay off",
+            !OverlayService.cameraWatchWanted(false, true, true));
+        try {
+            String svc = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/"
+                + "overlayinfo/newui/OverlayService.java")), "UTF-8");
+            String bc = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/"
+                + "overlayinfo/newui/Broadcast.java")), "UTF-8");
+            String main = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/java/com/modern/"
+                + "overlayinfo/newui/MainActivity.java")), "UTF-8");
+            String manifest = new String(
+                java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get(
+                "app/src/main/AndroidManifest.xml")), "UTF-8");
+            ok("camera availability callback wired",
+                svc.contains("registerAvailabilityCallback")
+                && svc.contains("LENS_FACING_FRONT")
+                && svc.contains("onCameraUnavailable")
+                && svc.contains("onCameraAvailable")
+                && svc.contains("front camera in use:")
+                && svc.contains("front camera free:"));
+            ok("camera pauses banner and lyric",
+                svc.contains("!frontCameraInUse")
+                && svc.contains("hideBroadcast();")
+                && svc.contains("cancelLyricNotification();"));
+            ok("no camera permission needed",
+                !manifest.contains("android.permission.CAMERA"));
+            ok("word item and switch wired",
+                bc.contains("contentOn(s, \"word\")")
+                && bc.contains("MalayWord.textAt")
+                && main.contains("Word of the day")
+                && main.contains("\"bc_word\""));
+        } catch (Exception e) {
+            ok("v1.1.27 source readable " + e, false);
+        }
+    }
 }
