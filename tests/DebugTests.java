@@ -649,13 +649,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.28-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.29-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog thirty entries so far",Changelog.entries().size()==30);
+        ok("changelog thirty-one entries so far",Changelog.entries().size()==31);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.28-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.29-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -880,7 +880,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.28-beta"));
+            &&Changelog.latestVersion().equals("v1.1.29-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2799,7 +2799,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 30",build6.contains("VERSION_CODE=30"));
+            ok("version code 31",build6.contains("VERSION_CODE=31"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2889,11 +2889,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.28-beta")
-                    &&build192.contains("VERSION_CODE=30")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.29-beta")
+                    &&build192.contains("VERSION_CODE=31")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.28-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.29-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -5588,6 +5588,7 @@ public class DebugTests {
         v1125Tests();
         v1127Tests();
         v1128Tests();
+        v1129Tests();
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
     }
@@ -5813,7 +5814,7 @@ public class DebugTests {
                 !manifest.contains("android.permission.CAMERA"));
             ok("word item and switch wired",
                 bc.contains("contentOn(s, \"word\")")
-                && bc.contains("MalayWord.textAt")
+                && bc.contains("todayWordIndices")
                 && main.contains("Word of the day")
                 && main.contains("\"bc_word\""));
         } catch (Exception e) {
@@ -5863,6 +5864,66 @@ public class DebugTests {
                 && svc.contains("frontCameraPause="));
         } catch (Exception e) {
             ok("v1.1.28 source readable " + e, false);
+        }
+    }
+
+    static void v1129Tests() {
+        // v1.1.29: 10 words/day, known skip+replace, renew.
+        eq("word per day 10", MalayWord.PER_DAY, 10);
+        java.util.Set<Integer> none = new java.util.HashSet<>();
+        java.util.List<Integer> ten =
+            MalayWord.pick(0, 10, none, none);
+        ok("pick ten unique", ten.size() == 10
+            && new java.util.HashSet<>(ten).size() == 10);
+        java.util.Set<Integer> known =
+            new java.util.HashSet<>(java.util.Arrays.asList(0, 1, 2));
+        java.util.List<Integer> skipped =
+            MalayWord.pick(0, 10, known, none);
+        ok("pick skips known", skipped.size() == 10
+            && !skipped.contains(0) && !skipped.contains(1)
+            && !skipped.contains(2));
+        java.util.List<Integer> renewed = MalayWord.pick(
+            ten.get(9) + 1, 10, none,
+            new java.util.HashSet<>(ten));
+        boolean overlap = false;
+        for (int i : renewed) if (ten.contains(i)) overlap = true;
+        ok("renew replaces all ten", renewed.size() == 10
+            && !overlap);
+        eq("indices roundtrip",
+            MalayWord.formatIndices(
+                MalayWord.parseIndices("3,1,3,bad,99999,-1,7")),
+            "3,1,7");
+        ok("word known exports",
+            SettingsSchema.BY_KEY.containsKey("bc_word_known")
+            && SettingsSchema.BY_KEY.containsKey("bc_word_indices"));
+        try {
+            String base =
+                "app/src/main/java/com/modern/overlayinfo/newui/";
+            String bc = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get(base + "Broadcast.java")),
+                "UTF-8");
+            String main = new String(
+                java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get(base + "MainActivity.java")),
+                "UTF-8");
+            String dbg = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get(base + "DebugLog.java")),
+                "UTF-8");
+            ok("ten word items rotate",
+                bc.contains("for (int idx : todayWordIndices(s, now))")
+                && bc.contains("bc_word_day")
+                && bc.contains("bc_word_indices"));
+            ok("renew and known wired",
+                main.contains("\"Renew the word\"")
+                && main.contains("Broadcast.renewWords")
+                && main.contains("Broadcast.markWordKnown")
+                && main.contains("\"Known\"")
+                && bc.contains("word renew indices=")
+                && bc.contains("word known index="));
+            ok("word debug state", dbg.contains("wordKnown=")
+                && dbg.contains("wordIndices="));
+        } catch (Exception e) {
+            ok("v1.1.29 source readable " + e, false);
         }
     }
 }

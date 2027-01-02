@@ -1626,7 +1626,7 @@ public class MainActivity extends Activity
         content.addView(broadcastSwitch("calendar", "Calendar",
                 "Upcoming events and reminders", "bc_calendar", true));
         content.addView(broadcastSwitch("tag", "Word of the day",
-                "Bahasa Melayu daily + workplace \u00b7 "
+                "10 a day \u00b7 Bahasa Melayu daily + workplace \u00b7 "
                         + "\u1019\u103c\u1014\u103a\u1019\u102c"
                         + "\u1018\u102c\u101e\u102c\u1015\u103c\u1014\u103a",
                 "bc_word", true));
@@ -2128,6 +2128,45 @@ public class MainActivity extends Activity
         refresh.addView(accessRow("refresh", "Holidays refresh",
                 "Full year cached once \u00B7 refetch on year/country change",
                 v -> toast("Holidays are cached for the year")));
+
+        // Word of the day: today's 10, mark known, renew.
+        LinearLayout wordCard = detailCard();
+        addExpandableGroup(page, "tag", "Word of the day", wordCard);
+        wordCard.addView(Theme.text(this,
+                "10 Bahasa Melayu words a day (daily + workplace) "
+                + "with Burmese translation. Tap Known for a word "
+                + "you already know -- it is skipped for good and "
+                + "replaced at once.",
+                12.5f, Theme.FAINT, false));
+        for (final int widx : Broadcast.todayWordIndices(store,
+                System.currentTimeMillis())) {
+            LinearLayout row = Theme.row(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Theme.dp(this, 4), 0,
+                    Theme.dp(this, 4));
+            TextView chip = Theme.text(this,
+                    MalayWord.textOf(widx), 13, Theme.TEXT, true);
+            chip.setBackground(Theme.panel(this, Theme.PANEL2,
+                    999, 0));
+            chip.setPadding(Theme.dp(this, 12), Theme.dp(this, 5),
+                    Theme.dp(this, 12), Theme.dp(this, 5));
+            row.addView(chip, Theme.lpW(this, 1));
+            row.addView(Theme.smallButton(this, "Known", v -> {
+                Broadcast.markWordKnown(store, widx,
+                        System.currentTimeMillis());
+                OverlayService.broadcastFocus("word");
+                showSubPage("broadcast");
+            }));
+            wordCard.addView(row);
+        }
+        wordCard.addView(accessRow("refresh", "Renew the word",
+                "Replace today's 10 words with the next 10",
+                v -> {
+                    Broadcast.renewWords(store,
+                            System.currentTimeMillis());
+                    OverlayService.broadcastFocus("word");
+                    showSubPage("broadcast");
+                }));
 
         LinearLayout modesCard = detailCard();
         addExpandableGroup(page, "grid", "Show in modes", modesCard);

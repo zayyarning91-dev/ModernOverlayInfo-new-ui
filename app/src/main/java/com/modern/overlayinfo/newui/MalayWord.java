@@ -2,7 +2,7 @@ package com.modern.overlayinfo.newui;
 
 /** Word of the day: Bahasa Melayu for daily conversation and
  *  the workplace, with Burmese translation. Bundled list, no
- *  internet, no fetch -- one word per local day, alternating
+ *  internet, no fetch -- ten words per local day, alternating
  *  daily / workplace so both kinds keep coming. Pure. */
 final class MalayWord {
     // {Bahasa Melayu, Burmese}
@@ -268,11 +268,63 @@ final class MalayWord {
         return Math.floorDiv(nowMs + tzOffsetMs, 86400000L);
     }
 
+    static final int PER_DAY = 10;
+
+    static String textOf(int index) {
+        String[] e = entryAt(index);
+        return e[0] + " \u2014 " + e[1];
+    }
+
     /** Banner text for the local day containing nowMs. Pure. */
     static String textAt(long nowMs, long tzOffsetMs) {
         long day = localDay(nowMs, tzOffsetMs);
-        String[] e = entryAt((int) Math.floorMod(day, count()));
-        return e[0] + " \u2014 " + e[1];
+        return textOf((int) Math.floorMod(day, count()));
+    }
+
+    /** Pick n indices scanning forward from start, skipping
+     *  known and excluded. If the list runs out (nearly all
+     *  known), fills ignoring known so the banner never empties.
+     *  Pure. */
+    static java.util.List<Integer> pick(int start, int n,
+            java.util.Set<Integer> known,
+            java.util.Set<Integer> exclude) {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        int total = count();
+        for (int pass = 0; pass < 2 && out.size() < n; pass++) {
+            for (int i = 0; i < total && out.size() < n; i++) {
+                int idx = ((start + i) % total + total) % total;
+                if (out.contains(idx)) continue;
+                if (pass == 0 && (known.contains(idx)
+                        || exclude.contains(idx))) continue;
+                if (pass == 1 && exclude.contains(idx)
+                        && total - exclude.size() >= n) continue;
+                out.add(idx);
+            }
+        }
+        return out;
+    }
+
+    static java.util.List<Integer> parseIndices(String csv) {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        if (csv == null) return out;
+        for (String part : csv.split(",")) {
+            try {
+                int v = Integer.parseInt(part.trim());
+                if (v >= 0 && v < count() && !out.contains(v))
+                    out.add(v);
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
+
+    static String formatIndices(
+            java.util.Collection<Integer> idx) {
+        StringBuilder b = new StringBuilder();
+        for (Integer i : idx) {
+            if (b.length() > 0) b.append(',');
+            b.append(i);
+        }
+        return b.toString();
     }
 
     private MalayWord() {}

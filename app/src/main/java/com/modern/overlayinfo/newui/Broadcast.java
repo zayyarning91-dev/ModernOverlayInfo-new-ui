@@ -1128,6 +1128,76 @@ final class Broadcast {
         return 6371.0 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
+    // ---------- word of the day (10/day, known, renew) ----------
+    static java.util.Set<Integer> knownWords(Store s) {
+        return new java.util.HashSet<>(MalayWord.parseIndices(
+                s.getStr("bc_word_known", "")));
+    }
+
+    /** Today's 10 word indices, persisted; a new local day
+     *  picks the next 10, skipping words marked known. */
+    static java.util.List<Integer> todayWordIndices(
+            Store s, long now) {
+        long day = MalayWord.localDay(now,
+                java.util.TimeZone.getDefault().getOffset(now));
+        java.util.List<Integer> cur = MalayWord.parseIndices(
+                s.getStr("bc_word_indices", ""));
+        if (s.getLong("bc_word_day", -1) == day
+                && cur.size() == MalayWord.PER_DAY) return cur;
+        int start = (int) Math.floorMod(
+                day * MalayWord.PER_DAY, MalayWord.count());
+        cur = MalayWord.pick(start, MalayWord.PER_DAY,
+                knownWords(s), new java.util.HashSet<Integer>());
+        s.putLong("bc_word_day", day);
+        s.putStr("bc_word_indices", MalayWord.formatIndices(cur));
+        if (DebugLog.enabled()) DebugLog.log("BROADCAST",
+                "word day=" + day + " indices="
+                + MalayWord.formatIndices(cur)
+                + " known=" + knownWords(s).size());
+        return cur;
+    }
+
+    /** Renew the word: replace today's 10 with the next 10
+     *  (not known, not the current set). */
+    static java.util.List<Integer> renewWords(Store s, long now) {
+        java.util.List<Integer> cur = todayWordIndices(s, now);
+        int start = cur.isEmpty() ? 0
+                : cur.get(cur.size() - 1) + 1;
+        java.util.List<Integer> next = MalayWord.pick(start,
+                MalayWord.PER_DAY, knownWords(s),
+                new java.util.HashSet<>(cur));
+        s.putStr("bc_word_indices", MalayWord.formatIndices(next));
+        if (DebugLog.enabled()) DebugLog.log("BROADCAST",
+                "word renew indices="
+                + MalayWord.formatIndices(next));
+        return next;
+    }
+
+    /** Mark a word known: never shown again; its slot is
+     *  replaced at once by the next unknown word. */
+    static java.util.List<Integer> markWordKnown(
+            Store s, int index, long now) {
+        java.util.Set<Integer> known = knownWords(s);
+        known.add(index);
+        s.putStr("bc_word_known", MalayWord.formatIndices(known));
+        java.util.List<Integer> cur =
+                new java.util.ArrayList<>(todayWordIndices(s, now));
+        int slot = cur.indexOf(index);
+        if (slot >= 0) {
+            java.util.List<Integer> repl = MalayWord.pick(
+                    index + 1, 1, known,
+                    new java.util.HashSet<>(cur));
+            if (!repl.isEmpty()) cur.set(slot, repl.get(0));
+            s.putStr("bc_word_indices",
+                    MalayWord.formatIndices(cur));
+        }
+        if (DebugLog.enabled()) DebugLog.log("BROADCAST",
+                "word known index=" + index
+                + " knownTotal=" + known.size()
+                + " indices=" + MalayWord.formatIndices(cur));
+        return cur;
+    }
+
     // ---------- items from cache/computed ----------
     static List<Item> items(Context ctx, Store s) {
         migrateKeys(s);
@@ -1159,9 +1229,8 @@ final class Broadcast {
         // daily + workplace with Burmese translation, bundled
         // list, no fetch -- shows offline like holidays.
         if (contentOn(s, "word"))
-            out.add(new Item("word", MalayWord.textAt(now,
-                    java.util.TimeZone.getDefault()
-                            .getOffset(now)), ""));
+            for (int idx : todayWordIndices(s, now))
+                out.add(new Item("word", MalayWord.textOf(idx), ""));
         if (contentOn(s, "conditions")) {
             String cached = s.getStr(CONDITIONS_CACHE, "");
             String combined = rebuildConditions(cached, s);

@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 30. */
-    static final String CURRENT_VERSION = "1.1.28-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 31. */
+    static final String CURRENT_VERSION = "1.1.29-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Word of the day is now 10 Bahasa Melayu words a day (daily + workplace, Burmese translation) rotating in the banner. In Broadcast Feed > Word of the day you can see today's 10, tap Known on a word you already know -- it is skipped for good and replaced at once -- or tap Renew the word to replace today's whole set of 10 with the next 10",
+            "v1.1.29-beta, versionCode 31; APK name ends with -new-ui"),
+        new Entry("v1.1.28-beta",
             "Pause on front camera now has its own switch in Settings, directly above the Lyrics section (ON by default). Turn it OFF and the banner and lyric keep showing while the front camera is in use, with no camera watching at all; turning it OFF while paused resumes both at once",
             "v1.1.28-beta, versionCode 30; APK name ends with -new-ui"),
         new Entry("v1.1.27-beta",

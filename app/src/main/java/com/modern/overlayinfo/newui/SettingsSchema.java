@@ -236,6 +236,8 @@ final class SettingsSchema {
         t.add(str("bc_country", 8));
         t.add(str("bc_subdivision", 16));
         t.add(str("bc_countdays", 4096));
+        t.add(str("bc_word_known", 2048));
+        t.add(str("bc_word_indices", 128));
         t.add(integer("bc_slot_dp", 120, 400));
         t.add(bool("bc_prioritize_lyric"));
         t.add(integer("bc_news_per_keyword", 1, 10));
