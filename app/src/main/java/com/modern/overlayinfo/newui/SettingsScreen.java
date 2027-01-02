@@ -147,6 +147,7 @@ final class SettingsScreen implements GameApps.Host {
         buildBehaviour(page);
         buildAlerts(page);
         buildQsTiles(page);
+        buildFrontCameraPause(page);
         buildLyrics(page);
         buildBroadcast(page);
         buildBatteryData(page);
@@ -301,6 +302,18 @@ final class SettingsScreen implements GameApps.Host {
                 sub, v -> host.requestAddBroadcastTile()));
         addExpandableGroup(page, "grid",
                 R.string.settings_section_qs_tiles, tiles, true);
+    }
+
+    /** Pause on front camera switch, directly above the Lyrics
+     *  section (owner-marked spot). Default ON; OFF unregisters
+     *  the camera watch entirely (zero work) and resumes. */
+    private void buildFrontCameraPause(LinearLayout page) {
+        LinearLayout card = card(page);
+        card.addView(switchRow("target",
+                R.string.settings_front_camera_pause,
+                R.string.settings_front_camera_pause_sub,
+                OverlayService.FRONT_CAMERA_PAUSE_KEY, true,
+                () -> OverlayService.frontCameraPauseChanged()));
     }
 
     private void buildLyrics(LinearLayout page) {

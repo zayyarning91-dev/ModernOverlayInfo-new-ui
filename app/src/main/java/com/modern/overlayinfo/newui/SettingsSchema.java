@@ -133,6 +133,7 @@ final class SettingsSchema {
         t.add(integer("net_hidden_wait_s", 0, 30));
         t.add(integer("net_sample_s", 1, 10));
         t.add(bool("burn_in"));
+        t.add(bool("front_camera_pause"));
         t.add(bool("style_right_edge_v1"));
         t.add(boolImportOnly("draggable")); // pre-per-mode legacy
         // Alerts.

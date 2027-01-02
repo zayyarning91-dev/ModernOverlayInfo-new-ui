@@ -504,11 +504,21 @@ public class OverlayService extends Service {
             if (front.contains(id)) return true;
         return false;
     }
-    /** Pure: watch the front camera only while something it
-     *  pauses can actually show (disabled = zero work). */
-    static boolean cameraWatchWanted(boolean overlayOn,
-            boolean broadcastMaster, boolean lyricsMaster) {
-        return overlayOn && (broadcastMaster || lyricsMaster);
+    static final String FRONT_CAMERA_PAUSE_KEY =
+            "front_camera_pause";
+    /** Owner switch (Settings, above Lyrics), default ON. */
+    static boolean frontCameraPauseOn(Store store) {
+        return store == null || store.getBool(
+                FRONT_CAMERA_PAUSE_KEY, true);
+    }
+    /** Pure: watch the front camera only while the owner switch
+     *  is ON and something it pauses can actually show
+     *  (disabled = zero work, no callback registered). */
+    static boolean cameraWatchWanted(boolean pauseOn,
+            boolean overlayOn, boolean broadcastMaster,
+            boolean lyricsMaster) {
+        return pauseOn && overlayOn
+                && (broadcastMaster || lyricsMaster);
     }
     static boolean frontCameraInUse() {
         OverlayService s = instance;
@@ -518,7 +528,8 @@ public class OverlayService extends Service {
      *  cameraWatchWanted. Main thread only. */
     private void syncCameraWatch() {
         if (destroyed || store == null) return;
-        boolean wanted = cameraWatchWanted(store.overlayOn(),
+        boolean wanted = cameraWatchWanted(
+                frontCameraPauseOn(store), store.overlayOn(),
                 Broadcast.masterOn(store), Lyrics.masterOn(store));
         if (wanted == (cameraCallback != null)) return;
         try {
@@ -532,7 +543,10 @@ public class OverlayService extends Service {
                 if (frontCameraInUse) {
                     frontCameraInUse = false;
                     DebugLog.log("CAMERA", "front camera watch off"
-                            + " (banner/lyrics disabled), pause cleared");
+                            + " (switch/banner/lyrics disabled),"
+                            + " pause cleared: banner + lyric resumed");
+                    updateBroadcast();
+                    scheduleTick(0, false);
                 }
                 return;
             }
@@ -605,6 +619,21 @@ public class OverlayService extends Service {
                 s.cancelLyricNotification();
                 s.applyLyricGate(); // banner resumes at once
             }
+            s.syncCameraWatch();
+            s.scheduleTick(0, false);
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) apply.run();
+        else s.handler.post(apply);
+    }
+
+    /** Pause-on-front-camera switch toggled in Settings: sync
+     *  the callback at once (OFF unregisters it and resumes a
+     *  paused banner/lyric; ON registers it if wanted). */
+    static void frontCameraPauseChanged() {
+        final OverlayService s = instance;
+        if (s == null || s.destroyed) return;
+        Runnable apply = () -> {
+            if (instance != s || s.destroyed) return;
             s.syncCameraWatch();
             s.scheduleTick(0, false);
         };
@@ -687,7 +716,8 @@ public class OverlayService extends Service {
             return "windowCount=0 windowOrderIds=[]"
                     + " broadcastAdded=false promptShowing=false"
                     + " lyricWindowVisible=false lyricActive=false"
-                    + " frontCameraInUse=false"
+                    + " frontCameraInUse=false cameraWatch=false"
+                    + " frontCameraPause=true"
                     + " offlineAnimRunning=false gameCacheSize=0"
                     + " lastValueAnimAtSize=0";
         return "windowCount=" + s.windows.size()
@@ -698,6 +728,8 @@ public class OverlayService extends Service {
                 + " lyricActive=" + lyricActive()
                 + " frontCameraInUse=" + s.frontCameraInUse
                 + " cameraWatch=" + (s.cameraCallback != null)
+                + " frontCameraPause="
+                + frontCameraPauseOn(s.store)
                 + " offlineAnimRunning=" + (s.offlineAnim != null)
                 + " gameCacheSize=" + s.gameCache.size()
                 + " lastValueAnimAtSize=" + s.lastValueAnimAt.size();

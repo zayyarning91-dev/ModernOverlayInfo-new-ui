@@ -449,6 +449,8 @@ final class DebugLog {
               .append(store.getBool("bc_world", true))
               .append(" wordOn=")
               .append(store.getBool("bc_word", true))
+              .append(" frontCameraPause=")
+              .append(store.getBool("front_camera_pause", true))
               .append(" frontCameraInUse=")
               .append(OverlayService.frontCameraInUse())
               .append(" chargingNotif=")

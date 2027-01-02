@@ -649,13 +649,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.27-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.28-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog twenty-nine entries so far",Changelog.entries().size()==29);
+        ok("changelog thirty entries so far",Changelog.entries().size()==30);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.27-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.28-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -880,7 +880,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.27-beta"));
+            &&Changelog.latestVersion().equals("v1.1.28-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2799,7 +2799,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 29",build6.contains("VERSION_CODE=29"));
+            ok("version code 30",build6.contains("VERSION_CODE=30"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2889,11 +2889,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.27-beta")
-                    &&build192.contains("VERSION_CODE=29")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.28-beta")
+                    &&build192.contains("VERSION_CODE=30")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.27-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.28-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -5587,6 +5587,7 @@ public class DebugTests {
 
         v1125Tests();
         v1127Tests();
+        v1128Tests();
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
     }
@@ -5776,13 +5777,13 @@ public class DebugTests {
         ok("front free", !OverlayService.frontInUseState(front,
             new java.util.HashSet<String>()));
         ok("camera watch wanted banner",
-            OverlayService.cameraWatchWanted(true, true, false));
+            OverlayService.cameraWatchWanted(true, true, true, false));
         ok("camera watch wanted lyrics",
-            OverlayService.cameraWatchWanted(true, false, true));
+            OverlayService.cameraWatchWanted(true, true, false, true));
         ok("camera watch off both disabled",
-            !OverlayService.cameraWatchWanted(true, false, false));
+            !OverlayService.cameraWatchWanted(true, true, false, false));
         ok("camera watch off overlay off",
-            !OverlayService.cameraWatchWanted(false, true, true));
+            !OverlayService.cameraWatchWanted(true, false, true, true));
         try {
             String svc = new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/"
@@ -5817,6 +5818,51 @@ public class DebugTests {
                 && main.contains("\"bc_word\""));
         } catch (Exception e) {
             ok("v1.1.27 source readable " + e, false);
+        }
+    }
+
+    static void v1128Tests() {
+        // v1.1.28: Pause on front camera switch above Lyrics.
+        ok("camera watch off switch off banner",
+            !OverlayService.cameraWatchWanted(false, true, true, true));
+        ok("camera watch off switch off lyrics",
+            !OverlayService.cameraWatchWanted(false, true, false, true));
+        eq("front camera pause key",
+            OverlayService.FRONT_CAMERA_PAUSE_KEY,
+            "front_camera_pause");
+        ok("front camera pause exports",
+            SettingsSchema.BY_KEY.containsKey("front_camera_pause")
+            && SettingsSchema.BY_KEY.get("front_camera_pause").exportable
+            && SettingsSchema.BY_KEY.get("front_camera_pause").importable);
+        try {
+            String base = "app/src/main/java/com/modern/overlayinfo/newui/";
+            String svc = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get(base + "OverlayService.java")), "UTF-8");
+            String ss = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get(base + "SettingsScreen.java")), "UTF-8");
+            String dbg = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get(base + "DebugLog.java")), "UTF-8");
+            String strings = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get(
+                "app/src/main/res/values/strings.xml")), "UTF-8");
+            int pauseAt = ss.indexOf("buildFrontCameraPause(page);");
+            int lyricsAt = ss.indexOf("buildLyrics(page);");
+            ok("pause switch above lyrics section",
+                pauseAt >= 0 && lyricsAt > pauseAt
+                && ss.contains("R.string.settings_front_camera_pause")
+                && ss.contains("FRONT_CAMERA_PAUSE_KEY, true")
+                && ss.contains("frontCameraPauseChanged()")
+                && strings.contains("Pause on front camera"));
+            ok("pause switch default on zero watch off",
+                svc.contains("FRONT_CAMERA_PAUSE_KEY, true")
+                && svc.contains("frontCameraPauseOn(store)")
+                && svc.contains("unregisterAvailabilityCallback")
+                && svc.contains("pause cleared: banner + lyric resumed"));
+            ok("pause switch debug state",
+                dbg.contains("frontCameraPause=")
+                && svc.contains("frontCameraPause="));
+        } catch (Exception e) {
+            ok("v1.1.28 source readable " + e, false);
         }
     }
 }

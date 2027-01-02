@@ -9,8 +9,8 @@ import java.util.List;
 final class Changelog {
     /** Single version constant (manual build has no BuildConfig):
      *  build.sh VERSION_NAME must match this; the HTTP User-Agent
-     *  and Settings version derive from the same release. build.sh VERSION_CODE 29. */
-    static final String CURRENT_VERSION = "1.1.27-beta";
+     *  and Settings version derive from the same release. build.sh VERSION_CODE 30. */
+    static final String CURRENT_VERSION = "1.1.28-beta";
     static final class Entry {
         final String version;
         final String[] changes;
@@ -21,6 +21,9 @@ final class Changelog {
 
     static final Entry[] ENTRIES = {
         new Entry("v" + CURRENT_VERSION,
+            "Pause on front camera now has its own switch in Settings, directly above the Lyrics section (ON by default). Turn it OFF and the banner and lyric keep showing while the front camera is in use, with no camera watching at all; turning it OFF while paused resumes both at once",
+            "v1.1.28-beta, versionCode 30; APK name ends with -new-ui"),
+        new Entry("v1.1.27-beta",
             "Word of the day in the banner: one Bahasa Melayu word or phrase a day for daily conversation and the workplace, with Burmese translation (for example selamat pagi \u2014 \u1019\u1004\u103a\u1002\u101c\u102c\u1014\u1036\u1014\u1000\u103a\u1001\u1004\u103a\u1038\u1015\u102c), alternating daily and workplace words from a bundled list -- no internet needed, and it keeps showing offline. Turn it on or off in Broadcast Feed > Content > Word of the day",
             "Front camera pause: while the front camera is in use (selfie, video call), the banner and the lyric both pause and hide, then resume by themselves when the camera is free again. No camera permission is needed and no camera is opened -- Android only reports that the front camera is busy",
             "v1.1.27-beta, versionCode 29; APK name ends with -new-ui"),

@@ -126,6 +126,8 @@
     <string name="settings_tile_manual">Add from Quick Settings edit</string>
 
     <!-- Lyrics / Broadcast Feed -->
+    <string name="settings_front_camera_pause">Pause on front camera</string>
+    <string name="settings_front_camera_pause_sub">Banner + lyric pause while the front camera is in use</string>
     <string name="settings_lyrics_service">Lyrics service</string>
     <string name="settings_lyrics_on_sub">ON · QS tile: Lyrics</string>
     <string name="settings_lyrics_off_sub">OFF · no lyric battery/resource use</string>
