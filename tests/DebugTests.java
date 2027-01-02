@@ -649,13 +649,13 @@ public class DebugTests {
         ok("gate both off hidden",!Store.preciseAvailable(false,true,false,true));
         ok("gate on not granted",!Store.preciseAvailable(true,false,true,false));
         // Changelog: latest first, current version present.
-        eq("changelog latest",Changelog.latestVersion(),"v1.1.29-beta");
+        eq("changelog latest",Changelog.latestVersion(),"v1.1.30-beta");
         ok("changelog has 1.0.0",Changelog.hasVersion("1.0.0-beta"));
         ok("changelog restarted, no old stable",!Changelog.hasVersion("1.10.25-stable"));
         ok("changelog restarted, no old beta",!Changelog.hasVersion("v1.6.5-beta"));
-        ok("changelog thirty-one entries so far",Changelog.entries().size()==31);
+        ok("changelog thirty-two entries so far",Changelog.entries().size()==32);
         ok("changelog newest first",Changelog.entries().get(0).version
-            .equals("v1.1.29-beta") && Changelog.entries().size()>=2);
+            .equals("v1.1.30-beta") && Changelog.entries().size()>=2);
         // Notification: short collapsed, separate expanded lines, honest.
         NotificationText.Result nr=NotificationText.charging(96,"AC",
             "PD PPS 8.67V 1.24A \u00b7 11W","8.67V-1.24A \u00b7 11W",
@@ -880,7 +880,7 @@ public class DebugTests {
             &&!Changelog.hasVersion("1.9.3-stable")
             &&!Changelog.hasVersion("1.9.2-stable")
             &&!Changelog.hasVersion("1.9.1-beta")
-            &&Changelog.latestVersion().equals("v1.1.29-beta"));
+            &&Changelog.latestVersion().equals("v1.1.30-beta"));
         try {
             String sess=new String(java.nio.file.Files.readAllBytes(
                 java.nio.file.Paths.get("app/src/main/java/com/modern/overlayinfo/newui/Sessions.java")),"UTF-8");
@@ -2799,7 +2799,7 @@ public class DebugTests {
                     .contains("CLOCK_TICK"));
             ok("r8 opt-in",build6.contains("MOI_R8")
                 &&build6.contains("proguard-rules.pro"));
-            ok("version code 31",build6.contains("VERSION_CODE=31"));
+            ok("version code 32",build6.contains("VERSION_CODE=32"));
         } catch (Exception e) { ok("phase6 source readable",false); }
 
         // ---- v1.9.1: compact pill / switch tap / memory trim ----
@@ -2889,11 +2889,11 @@ public class DebugTests {
                     main192.contains("lyricsMasterListener")
                     &&main192.contains("registerOnSharedPreferenceChangeListener")
                     &&main192.contains("refreshLyricsMasterRow"));
-                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.29-beta")
-                    &&build192.contains("VERSION_CODE=31")
+                ok("new-ui naming",build192.contains("VERSION_NAME=1.1.30-beta")
+                    &&build192.contains("VERSION_CODE=32")
                     &&build192.contains("ModernOverlayInfo-beta-new-ui.apk")
                     &&build192.contains("-new-ui.apk")
-                    &&Changelog.CURRENT_VERSION.equals("1.1.29-beta"));
+                    &&Changelog.CURRENT_VERSION.equals("1.1.30-beta"));
             } catch (Exception e) { ok("v192 source readable",false); }
         }
         // ---- v1.9.3-stable: Overlay switch/QS both-way sync ----
@@ -5589,6 +5589,7 @@ public class DebugTests {
         v1127Tests();
         v1128Tests();
         v1129Tests();
+        v1130Tests();
         System.out.println("RESULT pass="+pass+" fail="+fail);
         if(fail>0) System.exit(1);
     }
@@ -5910,7 +5911,8 @@ public class DebugTests {
                 java.nio.file.Paths.get(base + "DebugLog.java")),
                 "UTF-8");
             ok("ten word items rotate",
-                bc.contains("for (int idx : todayWordIndices(s, now))")
+                bc.contains("wordIdx = todayWordIndices(s, now)")
+                && bc.contains("for (int idx : wordIdx)")
                 && bc.contains("bc_word_day")
                 && bc.contains("bc_word_indices"));
             ok("renew and known wired",
@@ -5924,6 +5926,110 @@ public class DebugTests {
                 && dbg.contains("wordIndices="));
         } catch (Exception e) {
             ok("v1.1.29 source readable " + e, false);
+        }
+    }
+
+    static void v1130Tests() {
+        // v1.1.30: 10 words scattered randomly, never consecutive.
+        java.util.List<Broadcast.Item> pool = new java.util.ArrayList<>();
+        for (int i = 1; i <= 14; i++)
+            pool.add(new Broadcast.Item("news", "N" + i, "u" + i));
+        pool.add(new Broadcast.Item("conditions", "No rain", ""));
+        pool.add(new Broadcast.Item("conditions", "Feels 33", ""));
+        pool.add(new Broadcast.Item("world", "Holiday", ""));
+        for (int i = 1; i <= 10; i++)
+            pool.add(new Broadcast.Item("word", "W" + i, ""));
+        java.util.List<Broadcast.Item> rot =
+            Broadcast.scatterWords(pool, 42L);
+        // Base keeps news interleave: 14 news x (1 + 3 other)
+        // = 56, plus each of the 10 words exactly once.
+        eq("scatter size", rot.size(), 66);
+        int wordCount = 0;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        boolean consecutive = false;
+        for (int i = 0; i < rot.size(); i++) {
+            Broadcast.Item it = rot.get(i);
+            Broadcast.Item next = rot.get((i + 1) % rot.size());
+            if ("word".equals(it.kind)) {
+                wordCount++;
+                seen.add(it.text);
+                if ("word".equals(next.kind)) consecutive = true;
+            }
+        }
+        eq("scatter words once each", wordCount, 10);
+        eq("scatter words unique", seen.size(), 10);
+        ok("scatter never consecutive incl wrap", !consecutive);
+        // Same seed = same rotation (items() runs every tick);
+        // a different word set seed re-randomises positions.
+        java.util.List<Broadcast.Item> again =
+            Broadcast.scatterWords(pool, 42L);
+        boolean same = rot.size() == again.size();
+        for (int i = 0; same && i < rot.size(); i++)
+            same = rot.get(i).text.equals(again.get(i).text);
+        ok("scatter stable for same seed", same);
+        java.util.List<Broadcast.Item> other =
+            Broadcast.scatterWords(pool, 777L);
+        boolean differs = false;
+        for (int i = 0; i < rot.size(); i++)
+            if (!rot.get(i).text.equals(other.get(i).text))
+                differs = true;
+        ok("scatter random across seeds", differs);
+        // No news: words still spread through the others.
+        java.util.List<Broadcast.Item> small =
+            new java.util.ArrayList<>();
+        for (int i = 1; i <= 4; i++)
+            small.add(new Broadcast.Item("conditions", "C" + i, ""));
+        for (int i = 1; i <= 4; i++)
+            small.add(new Broadcast.Item("word", "W" + i, ""));
+        java.util.List<Broadcast.Item> smallRot =
+            Broadcast.scatterWords(small, 7L);
+        boolean smallConsec = false;
+        for (int i = 0; i < smallRot.size(); i++)
+            if ("word".equals(smallRot.get(i).kind)
+                    && "word".equals(smallRot.get(
+                        (i + 1) % smallRot.size()).kind))
+                smallConsec = true;
+        ok("scatter no-news never consecutive",
+            smallRot.size() == 8 && !smallConsec);
+        // More words than base items: adjacency unavoidable,
+        // but runs stay as short as possible (10 over 3 gaps
+        // = runs of at most 4, never one block of 10).
+        java.util.List<Broadcast.Item> few =
+            new java.util.ArrayList<>();
+        for (int i = 1; i <= 3; i++)
+            few.add(new Broadcast.Item("conditions", "C" + i, ""));
+        for (int i = 1; i <= 10; i++)
+            few.add(new Broadcast.Item("word", "W" + i, ""));
+        java.util.List<Broadcast.Item> fewRot =
+            Broadcast.scatterWords(few, 7L);
+        int run = 0, maxRun = 0;
+        for (Broadcast.Item it : fewRot) {
+            run = "word".equals(it.kind) ? run + 1 : 0;
+            maxRun = Math.max(maxRun, run);
+        }
+        ok("scatter word-heavy runs minimised",
+            fewRot.size() == 13 && maxRun <= 4);
+        // No words / only words pass through unchanged.
+        eq("scatter no words", Broadcast.scatterWords(
+            java.util.Arrays.asList(
+                new Broadcast.Item("conditions", "W", "")), 1L)
+            .size(), 1);
+        eq("scatter only words", Broadcast.scatterWords(
+            java.util.Arrays.asList(
+                new Broadcast.Item("word", "A", ""),
+                new Broadcast.Item("word", "B", "")), 1L)
+            .size(), 2);
+        try {
+            String bc = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get(
+                "app/src/main/java/com/modern/overlayinfo/newui/"
+                + "Broadcast.java")), "UTF-8");
+            ok("scatter wired with stable seed",
+                bc.contains("scatterWords(")
+                && bc.contains("wordSeed")
+                && bc.contains("bc_word_day"));
+        } catch (Exception e) {
+            ok("v1.1.30 source readable " + e, false);
         }
     }
 }

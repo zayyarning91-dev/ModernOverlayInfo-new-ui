@@ -1228,9 +1228,14 @@ final class Broadcast {
         // Word of the day (owner 2027-01-02): Bahasa Melayu
         // daily + workplace with Burmese translation, bundled
         // list, no fetch -- shows offline like holidays.
-        if (contentOn(s, "word"))
-            for (int idx : todayWordIndices(s, now))
+        // The 10 words are scattered randomly through the
+        // rotation below, never as one consecutive block.
+        List<Integer> wordIdx = new ArrayList<>();
+        if (contentOn(s, "word")) {
+            wordIdx = todayWordIndices(s, now);
+            for (int idx : wordIdx)
                 out.add(new Item("word", MalayWord.textOf(idx), ""));
+        }
         if (contentOn(s, "conditions")) {
             String cached = s.getStr(CONDITIONS_CACHE, "");
             String combined = rebuildConditions(cached, s);
@@ -1307,8 +1312,16 @@ final class Broadcast {
                         : new Item(it.kind, t, it.link, it.pubMs,
                                 it.source));
         }
-        return interleaveNews(
-                new ArrayList<>(new LinkedHashSet<>(clean)));
+        // Seed from today's word set: items() is rebuilt on
+        // every rotation tick, so the random positions must
+        // be stable for the same set (a fresh shuffle per
+        // call would repeat/skip words). Renew / Known / a
+        // new day change the set, so positions re-randomise.
+        long wordSeed = MalayWord.formatIndices(wordIdx).hashCode()
+                * 1000003L + s.getLong("bc_word_day", 0);
+        return scatterWords(
+                new ArrayList<>(new LinkedHashSet<>(clean)),
+                wordSeed);
     }
     /** Rotation order (owner v1.10.8): one news headline,
      *  then the other sections, then the next headline, and
@@ -1326,6 +1339,48 @@ final class Broadcast {
         for (Item n : news) {
             out.add(n);
             out.addAll(other);
+        }
+        return out;
+    }
+    /** Word items scattered randomly through the rotation
+     *  (owner 2027-01-02: the 10 words ran consecutively --
+     *  "Randomly"). Words are pulled out of the other
+     *  sections, the rest keeps the news interleave above,
+     *  then each word is dropped into a random gap between
+     *  two base items, at most one per gap while gaps last,
+     *  so no two words are ever back to back (wrap-around
+     *  included) when the base has at least as many items
+     *  as words. With more words than base items adjacency
+     *  is unavoidable; the extra words are spread as evenly
+     *  as possible over random gaps instead. Word order is
+     *  shuffled too. Seeded, so the same word set always
+     *  yields the same rotation (items() runs every tick).
+     *  Pure. */
+    static List<Item> scatterWords(List<Item> items, long seed) {
+        List<Item> words = new ArrayList<>();
+        List<Item> rest = new ArrayList<>();
+        for (Item it : items)
+            ("word".equals(it.kind) ? words : rest).add(it);
+        List<Item> base = interleaveNews(rest);
+        if (words.isEmpty()) return base;
+        if (base.isEmpty()) return words;
+        java.util.Random rnd = new java.util.Random(seed);
+        java.util.Collections.shuffle(words, rnd);
+        int gaps = base.size();
+        int[] perGap = new int[gaps];
+        int each = words.size() / gaps;
+        for (int i = 0; i < gaps; i++) perGap[i] = each;
+        List<Integer> gapOrder = new ArrayList<>();
+        for (int i = 0; i < gaps; i++) gapOrder.add(i);
+        java.util.Collections.shuffle(gapOrder, rnd);
+        for (int i = 0; i < words.size() % gaps; i++)
+            perGap[gapOrder.get(i)]++;
+        List<Item> out = new ArrayList<>();
+        int w = 0;
+        for (int i = 0; i < gaps; i++) {
+            for (int k = 0; k < perGap[i]; k++)
+                out.add(words.get(w++));
+            out.add(base.get(i));
         }
         return out;
     }
